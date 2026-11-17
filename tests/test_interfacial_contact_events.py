@@ -82,3 +82,70 @@ def test_censored_runs_and_empty_series():
 def test_invalid_interval_input(s,t,k):
     with pytest.raises(ValueError):
         persistent_state_intervals(np.array(s), np.array(t), 1, persistence=k)
+
+from molsimflow.postprocess.interfacial_contact_events import (
+    sampled_approach_visits, sampled_patch_fate,
+)
+
+
+def test_approach_departure_confirmation_and_censoring():
+    d = np.r_[9., 6., 5., 9., 9., 9., 6., 7.]
+    visits = sampled_approach_visits(d, np.arange(8)*10, 10,
+                                     enter=6, leave=8, departure_intervals=2)
+    assert visits == [
+        dict(first=1, stop=3, confirmed=5, left_censored=False, right_censored=False),
+        dict(first=6, stop=8, confirmed=None, left_censored=False, right_censored=True),
+    ]
+
+
+def test_approach_gap_keeps_distinct_visits():
+    d = np.ones(5)
+    visits = sampled_approach_visits(d, np.array([0, 1, 2, 4, 5]), 1,
+                                     enter=6, leave=8, departure_intervals=2)
+    assert [(v["first"], v["stop"]) for v in visits] == [(0, 3), (3, 5)]
+    assert all(v["right_censored"] and v["left_censored"] for v in visits)
+
+
+def fate(c, entry=4, **kwargs):
+    options = dict(horizon_intervals=8, window_intervals=4, return_intervals=2,
+                   threshold=1/3)
+    options.update(kwargs)
+    return sampled_patch_fate(c, np.arange(len(c))*10, entry, 10, **options)
+
+
+def test_patch_consolidation_return_and_unresolved():
+    c = np.r_[np.zeros(4), np.ones(10)*0.5]
+    result = fate(c)
+    assert result["outcome"] == "consolidated" and result["confirmed"] == 8
+    assert result["preexisting_consolidation"] is False
+    c[5:] = 0
+    assert fate(c)["outcome"] == "returned" and fate(c)["confirmed"] == 7
+    c = np.ones(14)*0.1
+    assert fate(c)["outcome"] == "unresolved"
+
+
+def test_patch_gap_and_baseline_support():
+    c = np.ones(8)*0.5
+    result = sampled_patch_fate(c, np.array([0, 1, 2, 3, 4, 6, 7, 8]), 4, 1,
+                                horizon_intervals=8, window_intervals=4,
+                                return_intervals=2, threshold=1/3)
+    assert result["outcome"] == "censored" and result["last_followup"] == 4
+    assert result["preexisting_consolidation"] is True
+    assert fate(c, entry=1)["preexisting_consolidation"] is None
+
+
+def test_patch_exact_tie_returns():
+    c = np.array([0., 1., 1., 0., 0., 0.])
+    result = fate(c, entry=0, window_intervals=4, return_intervals=1,
+                  threshold=0.4)
+    assert result["outcome"] == "returned" and result["confirmed"] == 4
+
+
+@pytest.mark.parametrize("c", [[np.nan]*8, [1.1]*8, [-1.]*8])
+def test_patch_invalid_occupancy(c):
+    with pytest.raises(ValueError):
+        fate(c)
+
+
+def test_patch_accepts_weighted_sum_roundoff():
+    assert fate(np.ones(14)*(1+2e-16))["outcome"] == "consolidated"

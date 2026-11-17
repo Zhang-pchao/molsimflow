@@ -161,3 +161,107 @@ def persistent_state_intervals(
                 run.first, run.confirmed))
         previous = run
     return runs, transitions
+
+
+def sampled_approach_visits(
+    distance: np.ndarray, timesteps: np.ndarray, cadence: int, *,
+    enter: float, leave: float, departure_intervals: int,
+    segments: np.ndarray | None = None,
+) -> list[dict]:
+    """Bracket distance-defined visits on saved frames.
+
+    Admission starts at distance <= enter. Departure begins with a consecutive
+    distance > leave run spanning departure_intervals native intervals.
+    The departure run is excluded from the visit. Gaps and segment changes
+    right-censor the open visit. A first-sample admission is left-censored.
+    This definition counts sampled visits and has no front-facing criterion.
+    """
+    d, t = np.asarray(distance, float), np.asarray(timesteps)
+    if (d.ndim != 1 or not np.isfinite(d).all() or np.any(d < 0)
+            or not np.isfinite([enter, leave]).all() or not 0 <= enter < leave
+            or not isinstance(departure_intervals, (int, np.integer))
+            or departure_intervals < 1):
+        raise ValueError("Finite distances, ordered cutoffs and positive departure span required")
+    # Reuse the public clock/segment validation and reset semantics.
+    persistent_state_intervals(np.zeros(len(d), int), t, cadence, segments=segments)
+    seg = np.zeros(len(d), int) if segments is None else np.asarray(segments)
+    reset = np.r_[True, (np.diff(t) != cadence) | (seg[1:] != seg[:-1])]
+    boundaries = np.r_[np.flatnonzero(reset), len(d)]
+    visits = []
+    for start, stop in zip(boundaries[:-1], boundaries[1:]):
+        first, far = None, 0
+        for i in range(start, stop):
+            if first is None:
+                if d[i] <= enter:
+                    first = i
+                    far = 0
+                continue
+            far = far + 1 if d[i] > leave else 0
+            if far >= departure_intervals + 1:
+                visits.append(dict(first=first, stop=i-departure_intervals,
+                                   confirmed=i, left_censored=first == start,
+                                   right_censored=False))
+                first, far = None, 0
+        if first is not None:
+            visits.append(dict(first=first, stop=stop, confirmed=None,
+                               left_censored=first == start, right_censored=True))
+    return visits
+
+
+def sampled_patch_fate(
+    occupancy: np.ndarray, timesteps: np.ndarray, entry: int, cadence: int, *,
+    horizon_intervals: int, window_intervals: int, return_intervals: int,
+    threshold: float, maximum_empty_fraction: float = 0.2,
+    segments: np.ndarray | None = None,
+) -> dict:
+    """Competing saved-patch consolidation and return after admitted entry.
+
+    Consolidation uses a complete window's trapezoidal mean and the fraction
+    of exactly empty saved samples. Return requires a completely empty patch
+    spanning return_intervals native intervals. Earliest confirmation wins,
+    with return winning an exact tie. Missing clock support right-censors
+    follow-up. Baseline qualification includes the entry sample and is None
+    if its full preceding window is unavailable. The caller supplies and
+    retains visit eligibility, opportunity denominators and overlapping events.
+    """
+    c, t = np.asarray(occupancy, float), np.asarray(timesteps)
+    spans = (horizon_intervals, window_intervals, return_intervals)
+    if (c.ndim != 1 or not np.isfinite(c).all() or np.any((c < -1e-12) | (c > 1+1e-12))
+            or not isinstance(entry, (int, np.integer)) or not 0 <= entry < len(c)
+            or any(not isinstance(v, (int, np.integer)) or v < 1 for v in spans)
+            or not np.isfinite([threshold, maximum_empty_fraction]).all()
+            or not 0 < threshold <= 1 or not 0 <= maximum_empty_fraction <= 1):
+        raise ValueError("Finite occupancy in [0,1], valid entry and positive spans required")
+    c = np.clip(c, 0., 1.)
+    persistent_state_intervals(np.zeros(len(c), int), t, cadence, segments=segments)
+    seg = np.zeros(len(c), int) if segments is None else np.asarray(segments)
+    breaks = np.flatnonzero((np.diff(t) != cadence) | (seg[1:] != seg[:-1])) + 1
+    before = breaks[breaks <= entry]
+    after = breaks[breaks > entry]
+    start = int(before[-1]) if len(before) else 0
+    stop = int(after[0]) if len(after) else len(c)
+    limit = min(entry + horizon_intervals, stop - 1)
+
+    def qualifies(first: int, last: int) -> bool:
+        values = c[first:last+1]
+        mean = np.trapz(values) / window_intervals
+        return bool(mean >= threshold and np.mean(values == 0) <= maximum_empty_fraction)
+
+    baseline = (qualifies(entry-window_intervals, entry)
+                if entry-window_intervals >= start else None)
+    consolidated = next((i for i in range(entry+window_intervals, limit+1)
+                         if qualifies(i-window_intervals, i)), None)
+    returned = next((i for i in range(entry+return_intervals, limit+1)
+                     if not c[i-return_intervals:i+1].any()), None)
+    outcome = "unresolved" if limit == entry+horizon_intervals else "censored"
+    confirmed, onset = limit, None
+    if consolidated is not None and (returned is None or consolidated < returned):
+        outcome, confirmed = "consolidated", consolidated
+        onset = consolidated-window_intervals
+    elif returned is not None:
+        outcome, confirmed = "returned", returned
+        onset = returned-return_intervals
+    return dict(outcome=outcome, confirmed=confirmed, onset=onset,
+                preexisting_consolidation=baseline, last_followup=limit,
+                followup_intervals=limit-entry,
+                final_occupancy=float(c[limit]))

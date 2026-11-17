@@ -69,3 +69,21 @@ consumer. Unequal-length block means receive equal weight, which differs from
 resampling rows or weighting blocks by length. The legacy
 `tpcl_renewal_rewiring.bootstrap_mean` import re-exports the same implementation
 and retains Generator state progression and non-finite propagation.
+
+## Sampled approach and patch fate
+
+interfacial_contact_events.sampled_approach_visits brackets distance-defined
+visits using explicit admission/departure cutoffs and a saved-interval
+departure span. It keeps left/right censoring and resets across native gaps
+and caller-supplied segment changes. Front-facing geometry and prior-contact
+eligibility remain caller decisions.
+
+sampled_patch_fate evaluates competing fixed-patch occupancy consolidation
+and complete-empty return with distinct onset and confirmation indices.
+The caller supplies all spans in native saved intervals, the occupancy
+threshold and empty-sample limit. Baseline qualification includes entry.
+Incomplete baseline support returns None. Incomplete follow-up is censored
+unless an earlier outcome was confirmed. Return wins a confirmation tie.
+Weights producing roundoff within 1e-12 of [0, 1] are clipped to that range.
+These sampled events require explicit opportunity denominators and do not
+establish continuous residence, microscopic flux, or independent repeats.
