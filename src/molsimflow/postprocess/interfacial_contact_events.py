@@ -48,17 +48,38 @@ def periodic_exterior_void(occupied: np.ndarray) -> np.ndarray:
             is_exterior[members] = True
     return is_exterior[labels]
 
+def _clock_gaps(steps: np.ndarray, cadence: int) -> np.ndarray:
+    if (steps.ndim != 1 or steps.dtype.kind not in "iu" or cadence <= 0
+            or np.any(steps[1:] <= steps[:-1])):
+        raise ValueError("Strictly increasing integer steps and positive cadence required")
+    # Once order is verified, every interval fits in uint64, even across signed zero.
+    return np.diff(steps.astype(np.uint64, copy=False)) != cadence
+
+
+def _event_gaps(steps: np.ndarray, cadence: int, sample_count: int,
+                segments: np.ndarray | None) -> np.ndarray:
+    if not isinstance(cadence, (int, np.integer)) or steps.shape != (sample_count,):
+        raise ValueError("One timestep per sample and an integer cadence required")
+    gaps = _clock_gaps(steps, cadence)
+    if segments is not None:
+        seg = np.asarray(segments)
+        if seg.shape != steps.shape:
+            raise ValueError("One explicit segment identity per sample required")
+        gaps |= seg[1:] != seg[:-1]
+    return gaps
+
+
 def complete_window_centers(timesteps: np.ndarray, cadence: int,
                             half_window: int) -> np.ndarray:
     """Require every native sample in a symmetric window, without gap joins."""
     steps = np.asarray(timesteps)
-    if (steps.ndim != 1 or steps.dtype.kind not in "iu" or cadence <= 0
-            or half_window < 0 or np.any(np.diff(steps) <= 0)):
-        raise ValueError("Strictly increasing integer steps and valid window required")
+    if half_window < 0:
+        raise ValueError("Nonnegative half-window required")
+    breaks = _clock_gaps(steps, cadence)
     result = np.zeros(len(steps), bool)
     if len(steps) < 2*half_window+1:
         return result
-    gaps = np.r_[0, np.cumsum(np.diff(steps) != cadence)]
+    gaps = np.r_[0, np.cumsum(breaks)]
     i = np.arange(half_window, len(steps)-half_window)
     result[i] = gaps[i+half_window] == gaps[i-half_window]
     return result
@@ -134,18 +155,14 @@ def persistent_state_intervals(
     """
     s, t = np.asarray(states), np.asarray(timesteps)
     if (s.ndim != 1 or s.dtype.kind not in "iu" or
-            t.ndim != 1 or t.dtype.kind not in "iu" or len(s) != len(t) or
-            np.any(~np.isin(s, [-1, 0, 1])) or np.any(np.diff(t) <= 0) or
-            not isinstance(cadence, (int, np.integer)) or cadence < 1 or
+            np.any(~np.isin(s, [-1, 0, 1])) or
             not isinstance(persistence, (int, np.integer)) or persistence < 1):
         raise ValueError("Ordered integer samples, binary/unknown states and positive counts required")
-    seg = np.zeros(len(s), dtype=int) if segments is None else np.asarray(segments)
-    if seg.ndim != 1 or len(seg) != len(s):
-        raise ValueError("One explicit segment identity per sample required")
+    breaks = _event_gaps(t, cadence, len(s), segments)
     runs, transitions = [], []
     if not len(s):
         return runs, transitions
-    reset = np.r_[True, (np.diff(t) != cadence) | (seg[1:] != seg[:-1])]
+    reset = np.r_[True, breaks]
     block = np.cumsum(reset) - 1
     cuts = np.r_[0, np.flatnonzero(reset[1:] | (s[1:] != s[:-1])) + 1, len(s)]
     previous = None
@@ -182,10 +199,7 @@ def sampled_approach_visits(
             or not isinstance(departure_intervals, (int, np.integer))
             or departure_intervals < 1):
         raise ValueError("Finite distances, ordered cutoffs and positive departure span required")
-    # Reuse the public clock/segment validation and reset semantics.
-    persistent_state_intervals(np.zeros(len(d), int), t, cadence, segments=segments)
-    seg = np.zeros(len(d), int) if segments is None else np.asarray(segments)
-    reset = np.r_[True, (np.diff(t) != cadence) | (seg[1:] != seg[:-1])]
+    reset = np.r_[True, _event_gaps(t, cadence, len(d), segments)]
     boundaries = np.r_[np.flatnonzero(reset), len(d)]
     visits = []
     for start, stop in zip(boundaries[:-1], boundaries[1:]):
@@ -233,9 +247,7 @@ def sampled_patch_fate(
             or not 0 < threshold <= 1 or not 0 <= maximum_empty_fraction <= 1):
         raise ValueError("Finite occupancy in [0,1], valid entry and positive spans required")
     c = np.clip(c, 0., 1.)
-    persistent_state_intervals(np.zeros(len(c), int), t, cadence, segments=segments)
-    seg = np.zeros(len(c), int) if segments is None else np.asarray(segments)
-    breaks = np.flatnonzero((np.diff(t) != cadence) | (seg[1:] != seg[:-1])) + 1
+    breaks = np.flatnonzero(_event_gaps(t, cadence, len(c), segments)) + 1
     before = breaks[breaks <= entry]
     after = breaks[breaks > entry]
     start = int(before[-1]) if len(before) else 0
@@ -244,7 +256,7 @@ def sampled_patch_fate(
 
     def qualifies(first: int, last: int) -> bool:
         values = c[first:last+1]
-        mean = np.trapz(values) / window_intervals
+        mean = np.sum((values[:-1] + values[1:]) * 0.5) / window_intervals
         return bool(mean >= threshold and np.mean(values == 0) <= maximum_empty_fraction)
 
     baseline = (qualifies(entry-window_intervals, entry)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- Added sampled approach visits and competing patch outcomes with explicit gap,
+  restart and censoring rules.
+- Fixed timestamp overflow in contact event windows and supported NumPy 2.4
+  while preserving the trapezoidal patch occupancy criterion.
+
 ## 0.2.0
 
 - Integrated fixed-umbrella WHAM, interfacial geometry, renewal, transport,

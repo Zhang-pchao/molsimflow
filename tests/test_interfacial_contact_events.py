@@ -149,3 +149,34 @@ def test_patch_invalid_occupancy(c):
 
 def test_patch_accepts_weighted_sum_roundoff():
     assert fate(np.ones(14)*(1+2e-16))["outcome"] == "consolidated"
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint64, np.int64])
+def test_decreasing_clocks_are_rejected_by_event_consumers(dtype):
+    steps = np.array([255, 0], dtype=dtype)
+    with pytest.raises(ValueError):
+        complete_window_centers(steps, 1, 1)
+    with pytest.raises(ValueError):
+        persistent_state_intervals(np.array([0, 1]), steps, 1, persistence=1)
+    with pytest.raises(ValueError):
+        sampled_approach_visits([1., 1.], steps, 1, enter=1, leave=2, departure_intervals=1)
+    with pytest.raises(ValueError):
+        sampled_patch_fate([0., 1.], steps, 0, 1, horizon_intervals=1,
+                           window_intervals=1, return_intervals=1, threshold=0.5)
+
+
+def test_full_signed_clock_span_is_compared_exactly():
+    limits = np.iinfo(np.int64)
+    steps = np.array([limits.min, limits.max], dtype=np.int64)
+    span = int(limits.max) - int(limits.min)
+    for cadence, expected_events in [(span, 1), (span - 1, 0), (1, 0)]:
+        _, events = persistent_state_intervals([0, 1], steps, cadence, persistence=1)
+        assert len(events) == expected_events
+
+
+def test_patch_uses_half_weight_at_each_window_endpoint():
+    options = dict(entry=0, horizon_intervals=2, window_intervals=2,
+                   return_intervals=2, maximum_empty_fraction=1.)
+    occupancy = [1., 0., 0.]
+    assert fate(occupancy, threshold=0.25, **options)["outcome"] == "consolidated"
+    assert fate(occupancy, threshold=np.nextafter(0.25, 1.), **options)["outcome"] == "unresolved"
