@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import os
 import re
+import tempfile
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from numbers import Integral
 from pathlib import Path
 from typing import Optional, Union
 
 import numpy as np
+
+from molsimflow.io.lammps_dump import LammpsDumpFrame, write_lammps_dump_frame
 
 DEFAULT_ATOM_MASSES: dict[str, tuple[int, float]] = {
     "H": (1, 1.008),
@@ -104,3 +111,242 @@ def convert_extxyz_to_lammps_atomic_data(
     atoms, lattice = read_extxyz_atoms(xyz_path)
     bounds = orthorhombic_bounds_from_lattice(lattice)
     return write_lammps_atomic_data(atoms, bounds, output_path, atom_masses=atom_masses)
+
+
+@dataclass(frozen=True)
+class LammpsAtomicData:
+    """Atomic coordinates, image flags and lossless editor metadata."""
+
+    lines: tuple[str, ...]
+    atom_line_by_id: Mapping[int, int]
+    atom_fields_by_id: Mapping[int, tuple[str, ...]]
+    atom_comments_by_id: Mapping[int, str]
+    atom_ids: np.ndarray
+    atom_types: np.ndarray
+    coordinates: np.ndarray
+    image_flags: np.ndarray | None
+    bounds: np.ndarray
+
+
+def _parse_atomic_lines(lines: tuple[str, ...]) -> LammpsAtomicData:
+    atom_count: int | None = None
+    bounds: list[tuple[float, float]] = []
+    bound_labels = ("xlo xhi", "ylo yhi", "zlo zhi")
+    for line in lines:
+        fields = line.split()
+        if len(fields) == 2 and fields[1] == "atoms" and fields[0].isdigit():
+            atom_count = int(fields[0])
+        for label in bound_labels:
+            if line.strip().endswith(label):
+                bounds.append((float(fields[0]), float(fields[1])))
+        if line.strip().endswith(("xy xz yz", "xz yz xy", "yz xy xz")):
+            raise ValueError("triclinic LAMMPS data files are not supported")
+    if atom_count is None or len(bounds) != 3:
+        raise ValueError("LAMMPS data file is missing atom count or orthorhombic bounds")
+
+    try:
+        atoms_header = next(
+            index for index, line in enumerate(lines) if line.strip().startswith("Atoms")
+        )
+    except StopIteration as exc:
+        raise ValueError("LAMMPS data file is missing an Atoms section") from exc
+    header = lines[atoms_header].lower()
+    if "#" in header and "atomic" not in header:
+        raise ValueError("only LAMMPS atom_style atomic data files are supported")
+
+    line_by_id: dict[int, int] = {}
+    fields_by_id: dict[int, tuple[str, ...]] = {}
+    comments_by_id: dict[int, str] = {}
+    rows: list[tuple[int, int, float, float, float, tuple[int, int, int] | None]] = []
+    for line_index in range(atoms_header + 1, len(lines)):
+        body, marker, comment = lines[line_index].partition("#")
+        fields = body.split()
+        if not fields or not fields[0].lstrip("+-").isdigit():
+            if rows and len(rows) < atom_count and body.strip():
+                raise ValueError("Atoms section ended before all atom rows were read")
+            continue
+        if len(rows) >= atom_count:
+            break
+        if len(fields) not in (5, 8):
+            raise ValueError("atom_style atomic rows must contain 5 or 8 fields")
+        atom_id, atom_type = int(fields[0]), int(fields[1])
+        images = None if len(fields) == 5 else tuple(int(value) for value in fields[5:8])
+        rows.append(
+            (atom_id, atom_type, float(fields[2]), float(fields[3]), float(fields[4]), images)
+        )
+        line_by_id[atom_id] = line_index
+        fields_by_id[atom_id] = tuple(fields)
+        comments_by_id[atom_id] = f"#{comment}" if marker else ""
+    if len(rows) != atom_count or len(line_by_id) != atom_count:
+        raise ValueError(f"expected {atom_count} unique atom rows, found {len(line_by_id)}")
+    rows.sort(key=lambda row: row[0])
+    has_images = [row[5] is not None for row in rows]
+    if any(has_images) and not all(has_images):
+        raise ValueError("image flags must be present for either every atom or no atoms")
+    return LammpsAtomicData(
+        lines=lines,
+        atom_line_by_id=line_by_id,
+        atom_fields_by_id=fields_by_id,
+        atom_comments_by_id=comments_by_id,
+        atom_ids=np.asarray([row[0] for row in rows], dtype=np.int64),
+        atom_types=np.asarray([row[1] for row in rows], dtype=np.int64),
+        coordinates=np.asarray([row[2:5] for row in rows], dtype=float),
+        image_flags=(
+            np.asarray([row[5] for row in rows], dtype=np.int64) if all(has_images) else None
+        ),
+        bounds=np.asarray(bounds, dtype=float),
+    )
+
+
+def read_lammps_atomic_data(
+    path: Union[str, Path],
+    *,
+    atom_style: Optional[str] = None,
+    expected_atoms: Optional[int] = None,
+) -> LammpsAtomicData:
+    """Read finite orthorhombic atomic/atomic-kk data without assuming species.
+
+    Preserve IDs, optional image flags and source lines used by structural
+    editors. An unlabelled Atoms section requires explicit atom_style="atomic".
+    Coordinates retain the source units and chart; no wrapping is performed.
+    """
+    if expected_atoms is not None and (
+        isinstance(expected_atoms, bool) or not isinstance(expected_atoms, Integral)
+        or expected_atoms < 1
+    ):
+        raise ValueError("expected_atoms must be a positive integer")
+    if atom_style not in (None, "atomic", "atomic/kk"):
+        raise ValueError("only atom_style atomic or atomic/kk is supported")
+    lines = tuple(Path(path).read_text(encoding="utf-8").splitlines())
+    headers = [i for i, line in enumerate(lines) if line.partition("#")[0].strip() == "Atoms"]
+    if len(headers) != 1:
+        raise ValueError("expected one Atoms section")
+    start = headers[0]
+    comment = lines[start].partition("#")[2].strip().split()
+    declared_style = comment[0].lower() if comment else None
+    if declared_style not in (None, "atomic", "atomic/kk"):
+        raise ValueError("only atom_style atomic or atomic/kk is supported")
+    if declared_style is None and atom_style is None:
+        raise ValueError("unlabelled Atoms section requires explicit atom_style")
+    axes = []
+    counts = []
+    for line in lines[:start]:
+        fields = line.partition("#")[0].split()
+        if fields[-3:] in (["xy", "xz", "yz"], ["xz", "yz", "xy"], ["yz", "xy", "xz"]):
+            raise ValueError("triclinic LAMMPS data files are not supported")
+        if any(label in fields for label in ("avec", "bvec", "cvec")):
+            raise ValueError("triclinic LAMMPS data files are not supported")
+        if len(fields) >= 2 and fields[-2:] in (["xlo", "xhi"], ["ylo", "yhi"], ["zlo", "zhi"]):
+            if len(fields) != 4:
+                raise ValueError("malformed orthorhombic bounds")
+            axes.append(fields[-2])
+        if len(fields) == 2 and fields[1] == "atoms":
+            counts.append(int(fields[0]))
+    if axes != ["xlo", "ylo", "zlo"] or len(counts) != 1 or counts[0] < 1:
+        raise ValueError("expected one positive atom count and ordered x/y/z bounds")
+    if expected_atoms is not None and counts[0] != expected_atoms:
+        raise ValueError("atom count differs from expected_atoms")
+
+    # Check the complete section, including extra rows the historical editor
+    # deliberately stops reading once it has collected the declared count.
+    rows = 0
+    for line in lines[start + 1:]:
+        fields = line.partition("#")[0].split()
+        if not fields:
+            continue
+        if not fields[0].lstrip("+-").isdigit():
+            if rows != counts[0]:
+                raise ValueError("Atoms section ended before all atom rows were read")
+            break
+        rows += 1
+        if rows > counts[0]:
+            raise ValueError("Atoms section contains more rows than declared")
+    if rows != counts[0]:
+        raise ValueError("Atoms section ended before all atom rows were read")
+
+    # Strip header comments for the common parser; preserve original lines in
+    # the returned editor metadata and never interpret an image as a position.
+    normalized = tuple(line.partition("#")[0].rstrip() if i < start else line
+                       for i, line in enumerate(lines))
+    data = _parse_atomic_lines(normalized)
+    data = replace(data, lines=lines)
+    if (data.bounds.shape != (3, 2) or not np.isfinite(data.bounds).all()
+            or np.any(data.bounds[:, 1] <= data.bounds[:, 0])):
+        raise ValueError("bounds must be finite and have positive lengths")
+    if not np.isfinite(data.coordinates).all():
+        raise ValueError("coordinates must be finite")
+    if np.any(data.atom_ids < 1) or np.any(data.atom_types < 1):
+        raise ValueError("atom IDs and types must be positive")
+    return data
+
+
+def convert_lammps_atomic_data_to_dump(
+    input_path: Union[str, Path],
+    output_path: Union[str, Path],
+    *,
+    timestep: int,
+    boundary: Sequence[str],
+    atom_style: Optional[str] = None,
+    expected_atoms: Optional[int] = None,
+) -> Path:
+    """Publish one validated atomic-data snapshot as an orthorhombic dump.
+
+    timestep and the three boundary flags are caller-supplied; data files do
+    not define these universally. Check a recorded header timestep if present.
+    Preserve optional image flags and source coordinates. Refuse existing
+    outputs and detect source metadata changes before atomic publication.
+    """
+    if isinstance(timestep, bool) or not isinstance(timestep, Integral) or timestep < 0:
+        raise ValueError("timestep must be a nonnegative integer")
+    flags = tuple(boundary)
+    if (len(flags) != 3 or any(
+        not isinstance(flag, str) or len(flag) != 2
+        or any(c not in "pfsm" for c in flag) or ("p" in flag and flag != "pp")
+        for flag in flags
+    )):
+        raise ValueError("boundary must contain three valid two-letter LAMMPS flags")
+    source, output = Path(input_path), Path(output_path)
+    if source.resolve() == output.resolve():
+        raise ValueError("output must not overwrite input")
+    if output.exists() or output.is_symlink():
+        raise FileExistsError(output)
+    before = source.stat()
+    data = read_lammps_atomic_data(source, atom_style=atom_style, expected_atoms=expected_atoms)
+    marker = re.search(r"\btimestep\s*=\s*([^\s,]+)", data.lines[0])
+    if marker is not None:
+        try:
+            recorded = int(marker.group(1))
+        except ValueError as exc:
+            raise ValueError("invalid timestep in data header") from exc
+        if recorded != timestep:
+            raise ValueError("data header timestep differs from requested timestep")
+    fields = ("id", "type", "x", "y", "z")
+    if data.image_flags is not None:
+        fields += ("ix", "iy", "iz")
+    frame = LammpsDumpFrame(
+        frame_index=0, timestep=int(timestep), bounds=data.bounds,
+        box_header="ITEM: BOX BOUNDS " + " ".join(flags),
+        atom_fields=fields,
+        atom_rows=tuple(data.atom_fields_by_id[int(i)] for i in data.atom_ids),
+    )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=output.parent,
+            prefix="." + output.name + ".", suffix=".tmp", delete=False,
+        ) as handle:
+            temporary = Path(handle.name)
+            write_lammps_dump_frame(handle, frame)
+        after = source.stat()
+        identity = lambda stat: (stat.st_dev, stat.st_ino, stat.st_size,
+                                 stat.st_mtime_ns, stat.st_ctime_ns)
+        if identity(before) != identity(after):
+            raise ValueError("source data changed during conversion")
+        # Same-directory hard linking publishes a complete file and fails if
+        # another writer has created the destination since the preflight.
+        os.link(temporary, output)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return output

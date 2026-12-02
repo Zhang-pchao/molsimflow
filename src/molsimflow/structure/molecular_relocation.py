@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import os
@@ -11,6 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+from molsimflow.io.hashes import sha256_file
+from molsimflow.io.lammps_data import LammpsAtomicData as _AtomicData, _parse_atomic_lines
 
 from molsimflow.postprocess.species_assignment import (
     assign_hydrogen_to_nearest_oxygen,
@@ -38,19 +40,6 @@ class MolecularRelocationResult:
     stationary_buffer_A: float
     high_boundary_clearance_A: float
     maximum_oh_vector_change_A: float
-
-
-@dataclass(frozen=True)
-class _AtomicData:
-    lines: tuple[str, ...]
-    atom_line_by_id: Mapping[int, int]
-    atom_fields_by_id: Mapping[int, tuple[str, ...]]
-    atom_comments_by_id: Mapping[int, str]
-    atom_ids: np.ndarray
-    atom_types: np.ndarray
-    coordinates: np.ndarray
-    image_flags: np.ndarray | None
-    bounds: np.ndarray
 
 
 def _axis_index(axis: int | str) -> int:
@@ -294,82 +283,13 @@ def relocate_selected_oxygen_species(
 
 
 def _parse_lammps_atomic_data(path: Path) -> _AtomicData:
-    lines = tuple(path.read_text(encoding="utf-8").splitlines())
-    atom_count: int | None = None
-    bounds: list[tuple[float, float]] = []
-    bound_labels = ("xlo xhi", "ylo yhi", "zlo zhi")
-    for line in lines:
-        fields = line.split()
-        if len(fields) == 2 and fields[1] == "atoms" and fields[0].isdigit():
-            atom_count = int(fields[0])
-        for label in bound_labels:
-            if line.strip().endswith(label):
-                bounds.append((float(fields[0]), float(fields[1])))
-        if line.strip().endswith(("xy xz yz", "xz yz xy", "yz xy xz")):
-            raise ValueError("triclinic LAMMPS data files are not supported")
-    if atom_count is None or len(bounds) != 3:
-        raise ValueError("LAMMPS data file is missing atom count or orthorhombic bounds")
-
-    try:
-        atoms_header = next(
-            index for index, line in enumerate(lines) if line.strip().startswith("Atoms")
-        )
-    except StopIteration as exc:
-        raise ValueError("LAMMPS data file is missing an Atoms section") from exc
-    header = lines[atoms_header].lower()
-    if "#" in header and "atomic" not in header:
-        raise ValueError("only LAMMPS atom_style atomic data files are supported")
-
-    line_by_id: dict[int, int] = {}
-    fields_by_id: dict[int, tuple[str, ...]] = {}
-    comments_by_id: dict[int, str] = {}
-    rows: list[tuple[int, int, float, float, float, tuple[int, int, int] | None]] = []
-    for line_index in range(atoms_header + 1, len(lines)):
-        body, marker, comment = lines[line_index].partition("#")
-        fields = body.split()
-        if not fields or not fields[0].lstrip("+-").isdigit():
-            if rows and len(rows) < atom_count and body.strip():
-                raise ValueError("Atoms section ended before all atom rows were read")
-            continue
-        if len(rows) >= atom_count:
-            break
-        if len(fields) not in (5, 8):
-            raise ValueError("atom_style atomic rows must contain 5 or 8 fields")
-        atom_id, atom_type = int(fields[0]), int(fields[1])
-        images = None if len(fields) == 5 else tuple(int(value) for value in fields[5:8])
-        rows.append(
-            (atom_id, atom_type, float(fields[2]), float(fields[3]), float(fields[4]), images)
-        )
-        line_by_id[atom_id] = line_index
-        fields_by_id[atom_id] = tuple(fields)
-        comments_by_id[atom_id] = f"#{comment}" if marker else ""
-    if len(rows) != atom_count or len(line_by_id) != atom_count:
-        raise ValueError(f"expected {atom_count} unique atom rows, found {len(line_by_id)}")
-    rows.sort(key=lambda row: row[0])
-    has_images = [row[5] is not None for row in rows]
-    if any(has_images) and not all(has_images):
-        raise ValueError("image flags must be present for either every atom or no atoms")
-    return _AtomicData(
-        lines=lines,
-        atom_line_by_id=line_by_id,
-        atom_fields_by_id=fields_by_id,
-        atom_comments_by_id=comments_by_id,
-        atom_ids=np.asarray([row[0] for row in rows], dtype=np.int64),
-        atom_types=np.asarray([row[1] for row in rows], dtype=np.int64),
-        coordinates=np.asarray([row[2:5] for row in rows], dtype=float),
-        image_flags=(
-            np.asarray([row[5] for row in rows], dtype=np.int64) if all(has_images) else None
-        ),
-        bounds=np.asarray(bounds, dtype=float),
-    )
+    """Compatibility entry for the historical structural editor parser."""
+    return _parse_atomic_lines(tuple(path.read_text(encoding="utf-8").splitlines()))
 
 
 def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    """Compatibility wrapper for the shared byte hasher."""
+    return sha256_file(path)
 
 
 def _write_new_text(path: Path, text: str) -> None:

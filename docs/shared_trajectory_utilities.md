@@ -77,3 +77,38 @@ subsets; it is not a restart-segment concatenator or a PIMD bead aligner.
 `iter_lammps_dump_records_selected` preserves native frame indices; the
 synchronized join enumerates accepted frames from zero and sorts atoms by ID,
 including for a single input. Do not interchange these index conventions.
+
+## Atomic data snapshots
+
+Use the existing IO owner for orthorhombic LAMMPS atomic data:
+
+```python
+from molsimflow.io.lammps_data import (
+    read_lammps_atomic_data, convert_lammps_atomic_data_to_dump,
+)
+
+data = read_lammps_atomic_data("snapshot.data", atom_style="atomic")
+convert_lammps_atomic_data_to_dump(
+    "snapshot.data", "snapshot.dump", timestep=2000,
+    boundary=("pp", "pp", "ff"), atom_style="atomic",
+)
+```
+
+Supply the actual timestep and boundary flags from the simulation contract;
+the example values are not defaults. A recorded header timestep must agree.
+The reader accepts atomic/atomic-kk, requires an explicit style for unlabelled
+Atoms sections, and rejects charge/full styles, tilt, invalid counts/IDs,
+non-finite coordinates and non-positive box lengths. Arbitrary positive atom
+IDs and optional image flags are retained. No species mapping, wrapping,
+coordinate-unit conversion or continuous 1..N numbering is assumed.
+
+LammpsAtomicData also retains original lines, fields and comments for structural
+editors. The historical relocation parser uses the same parsing implementation
+through a compatibility wrapper and retains its original acceptance policy.
+Use the public reader for strict snapshot admission.
+
+Conversion composes the existing dump writer. It checks source file identity
+and timestamps before publication, writes a temporary file in the destination
+directory, and publishes without overwriting an existing destination. Use a
+stable snapshot and a filesystem supporting hard links. Metadata checks are a
+change detector, not a lock against a concurrent simulation writer.
