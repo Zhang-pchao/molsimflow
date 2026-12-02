@@ -45,3 +45,15 @@ def test_public_audit_skips_gitignored_files(tmp_path):
     assert Path("public.py") in files
     assert Path("ignored.log") not in files
     assert Path("__pycache__/module.pyc") not in files
+
+def test_public_audit_detects_portable_host_path_variants(tmp_path):
+    for root in ("home", "Users", "org", "WORK", "scratch"):
+        path = tmp_path / "candidate.txt"
+        path.write_text("/" + root + "/some-account/project/data\n")
+        assert scan_text_file(path), root
+
+
+def test_public_audit_allows_relative_paths_and_public_urls(tmp_path):
+    path = tmp_path / "public.txt"
+    path.write_text("https://example.org/home/research/docs\nproject/home/user/data\n")
+    assert scan_text_file(path) == []

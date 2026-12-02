@@ -15,6 +15,7 @@ PRIVATE_TEXT_PATTERNS = [
     re.compile(pattern)
     for pattern in [
         "/home/" + "pengchao",
+        r"(?<![\w:/])/(?:home|Users|org|WORK|scratch)/[A-Za-z0-9_.-]+/",
         "/" + "WORK" + "/",
         "/opt/" + "gengzi",
         "bubble_ion/" + "TiO",

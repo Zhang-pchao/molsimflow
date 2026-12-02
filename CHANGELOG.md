@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.2
+
+- Added a strict orthorhombic atomic-data reader and snapshot-to-dump converter,
+  reusing the structural editor parser and existing dump writer. Timestep and
+  boundary flags are explicit; source changes and output replacement are rejected.
+- Added explicit cohort, threshold and region selection for ion-observer
+  sensitivity tables and configurable mediation plots, preserving legacy adapters.
+- Reused the shared byte hasher in structural relocation and expanded the public
+  audit to detect host-specific paths beyond a single account.
+- Preserved PIMD implementation, scientific defaults, public facades and CLI.
+
 ## 0.3.1
 
 - Added sampled approach visits and competing patch outcomes with explicit gap,
