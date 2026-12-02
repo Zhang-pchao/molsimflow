@@ -87,3 +87,28 @@ unless an earlier outcome was confirmed. Return wins a confirmation tie.
 Weights producing roundoff within 1e-12 of [0, 1] are clipped to that range.
 These sampled events require explicit opportunity denominators and do not
 establish continuous residence, microscopic flux, or independent repeats.
+
+## Explicit cohorts and legacy study adapters
+
+General algorithms should receive geometry, material identities, frame gates,
+thresholds and labels explicitly. Physical constants and documented overridable
+domain defaults are different from hidden study selections. Preserve existing
+scientific defaults in compatibility adapters until a separately qualified
+migration replaces them; do not reinterpret accepted output during cleanup.
+
+For ion-observer sensitivity tables, use
+nanobubble_ion_admission_sensitivity.summarize_sources(sources, output,
+expected_frames=..., regions=..., reference_region=...).
+sources maps each caller-chosen case name to threshold/source-directory pairs.
+It requires accepted source summaries and the existing ion-observer TSV schema;
+it does not choose cases from directory names or assume a fixed frame count.
+The ratio column is ion_density_over_reference, and summary.json records
+reference_region. The older summarize(baseline, sensitivity, output) and its
+CLI retain their original study cohort, frame gate, columns and JSON keys.
+
+nanobubble_ion_mediation_plot.render(review, output, config=MediationPlotConfig(...))
+accepts explicit case_order, ion_pairs, labels, two ion regions, a reference
+region and titles. The flow panel still reads the documented front/rear velocity
+columns from LOCAL-FLOW-AND-TOPOLOGY.tsv; ion selections come from
+FIXED-GRID-ION-WATER.tsv. Omitting config retains the original study plot.
+These are Python APIs; the legacy command-line routes retain their defaults.
