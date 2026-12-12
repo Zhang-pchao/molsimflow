@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.0
+
+- Add an optional complete-ring force matching dataset command and coverage
+  sampling. Training coefficients stay separate from path probabilities.
+- Support opt-in force-shifted OPES STATE replay. Existing calls retain
+  the value-shifted kernel.
+- Expose dual-interface cell lengths, TPCL contact quantile, detector
+  cohorts, numerical-only Stage C output and edge plot palettes.
+- Share file hashing and tied ranks while retaining each analysis's
+  finite-pair support threshold.
+
 ## 0.3.2
 
 - Added a strict orthorhombic atomic-data reader and snapshot-to-dump converter,
