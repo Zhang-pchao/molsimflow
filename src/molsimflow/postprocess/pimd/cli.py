@@ -96,3 +96,25 @@ def register_pimd_subcommands(postprocess_subparsers) -> None:
     )
     _add_pimd_bead_convergence_args(pimd_bead_convergence)
     pimd_bead_convergence.set_defaults(func=_cmd_postprocess_pimd_bead_convergence)
+
+
+    dataset = postprocess_subparsers.add_parser(
+        "pimd-dataset", help="Map sealed complete rings to force-only LMDB splits"
+    )
+    dataset.add_argument("manifest", type=Path, help="Complete-ring JSON manifest")
+    dataset.add_argument("-o", "--output", type=Path, required=True)
+    dataset.add_argument("--mapping", choices=("single-bead", "centroid"), default="single-bead")
+    dataset.set_defaults(func=_cmd_pimd_dataset)
+
+
+def _cmd_pimd_dataset(args):
+    import json
+
+    from .dataset import map_dataset
+
+    report = map_dataset(args.manifest, args.output, args.mapping)
+    print(json.dumps({
+        key: {"rings": value["rings"], "frames": value["frames"]}
+        for key, value in report["splits"].items()
+    }, indent=2))
+    return 0

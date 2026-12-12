@@ -147,12 +147,18 @@ def evaluate_nonperiodic_opes_state(
     *,
     kbt_eV: float,
     batch_size: int = 128,
+    kernel_shape: str = "value-shifted",
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return frozen OPES energy and negative CV gradient in eV and eV/CV.
 
-    This implements the truncated, shifted Gaussian and normalization used by
-    OPES_METAD. Periodic CVs are intentionally unsupported.
+    Select the kernel convention of the sampling PLUMED build explicitly.
+    The compatibility default is the older value-shifted Gaussian. Newer builds
+    may use a force-shifted Gaussian, which also removes the derivative at the
+    cutoff. STATE files do not identify that convention. Periodic CVs are
+    intentionally unsupported.
     """
+    if kernel_shape not in ("value-shifted", "force-shifted"):
+        raise ValueError("unknown OPES kernel shape")
     values = np.asarray(points, dtype=float)
     if values.ndim == 1:
         values = values[None, :]
@@ -180,9 +186,14 @@ def evaluate_nonperiodic_opes_state(
         radius2 = np.sum(scaled * scaled, axis=2)
         inside = radius2 < cutoff2
         gaussian = np.exp(-0.5 * radius2)
-        kernel = state.heights[None, :] * np.where(inside, gaussian - cutoff_value, 0.0)
+        shifted = gaussian - cutoff_value
+        derivative_factor = gaussian
+        if kernel_shape == "force-shifted":
+            shifted = shifted - cutoff_value * 0.5 * (cutoff2 - radius2)
+            derivative_factor = gaussian - cutoff_value
+        kernel = state.heights[None, :] * np.where(inside, shifted, 0.0)
         probability = np.sum(kernel, axis=1) / state.sum_weights
-        deriv_kernel = np.where(inside, state.heights[None, :] * gaussian, 0.0)
+        deriv_kernel = np.where(inside, state.heights[None, :] * derivative_factor, 0.0)
         probability_gradient = (
             np.sum(
                 -deriv_kernel[:, :, None] * delta / (state.sigmas[None, :, :] ** 2),

@@ -79,3 +79,33 @@ def test_state_preserves_fractional_time_with_declared_scale(tmp_path):
     path.write_text(_state_text(100).replace("100 ", "0.125 "))
     state = read_opes_states(path, time_scale_to_fs=1000.0)[0]
     assert state.time_fs == 125.0
+
+
+def test_force_shifted_kernel_matches_formula_and_derivative(tmp_path):
+    path = tmp_path / "STATE"
+    path.write_text(_state_text(100))
+    state = read_opes_states(path)[0]
+    points = np.array([[0.3, -0.2], [3.0 - 1e-5, 0.0]])
+    energy, force = evaluate_nonperiodic_opes_state(
+        state, points, kbt_eV=0.025, kernel_shape="force-shifted"
+    )
+    delta = (points[:, None] - state.centers[None]) / state.sigmas[None]
+    radius2 = np.sum(delta**2, axis=2)
+    cutoff2 = state.kernel_cutoff**2
+    shifted = np.exp(-radius2 / 2) - np.exp(-cutoff2 / 2) * (1 + (cutoff2 - radius2) / 2)
+    prob = np.sum(np.where(radius2 < cutoff2, shifted, 0) * state.heights, axis=1) / 5
+    np.testing.assert_allclose(energy, 0.025 * 0.95 * np.log(prob / 0.5 + 1e-6), atol=1e-15)
+    for axis in range(2):
+        shift = np.zeros_like(points)
+        shift[:, axis] = 1e-6
+        up = evaluate_nonperiodic_opes_state(
+            state, points + shift, kbt_eV=0.025, kernel_shape="force-shifted"
+        )[0]
+        down = evaluate_nonperiodic_opes_state(
+            state, points - shift, kbt_eV=0.025, kernel_shape="force-shifted"
+        )[0]
+        np.testing.assert_allclose(force[:, axis], -(up - down) / 2e-6, atol=1e-9)
+    old = evaluate_nonperiodic_opes_state(state, points, kbt_eV=0.025)[0]
+    assert np.max(abs(energy - old)) > 1e-5
+    with pytest.raises(ValueError, match="kernel shape"):
+        evaluate_nonperiodic_opes_state(state, points, kbt_eV=0.025, kernel_shape="guess")
