@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.1
+
+- Add a runnable two-window WHAM example, installation instructions and
+  guidance on choosing the sampling unit. Include an optional Codex skill.
+- Use the selected gap windows and bootstrap duration in ion-access plots.
+  Remove unsupported fixed values from reports assembled from external tables.
+- Generalize the public repository audit and document the two-branch release
+  workflow. Scientific defaults and PIMD contracts are unchanged.
+
 ## 0.4.0
 
 - Add an optional complete-ring force matching dataset command and coverage

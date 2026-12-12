@@ -84,7 +84,7 @@ def test_build_package_freezes_paired_parent_and_static_selection(tmp_path: Path
                 "runtime": {
                     "model": str(model),
                     "lammps_module": "lammps/test",
-                    "python": "/opt/python",
+                    "python": str(tmp_path / "python"),
                     "partition": "gpu",
                     "qos": "normal",
                     "nodes": 1,

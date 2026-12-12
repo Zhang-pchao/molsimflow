@@ -5,13 +5,13 @@ The repository keeps two long-lived branches:
 - `devel` is the integration branch for code, tests, and documentation;
 - `main` contains changes that have passed the repository checks.
 
-Use short-lived feature branches based on the current integration history.
-`pimd-postprocess` is a controlled PIMD refactoring branch, not a permanent
-alternative version of the package. Keep its changes limited to PIMD and
-necessary shared primitives, merge tested batches into `devel`, and merge
-`devel` back when integration advances. Preserve shared history; do not rebase
-or duplicate already-integrated commits. Retire the active PIMD branch after
-its integration unless a continuing maintenance need has an explicit owner.
+Start short-lived feature branches from current `devel`. Integrate tested
+changes back into `devel` and fast-forward `main` for a qualified release.
+Retire merged features once consumers can reproduce their builds by tag or
+commit. Preserve published tags and avoid rewriting shared history.
+For a release, update the package and README versions, the tagged installation
+and documentation links, and the changelog. Verify the built distributions
+against [release readiness](docs/release_readiness.md).
 
 Package boundaries isolate domains. Branches track review and release state.
 Preserve dirty worktrees and unrelated files; never use cleanup or forced ref

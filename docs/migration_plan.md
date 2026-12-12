@@ -159,11 +159,11 @@ Reasoning:
 - Run hardcoded path scans before committing.
 - Remove or rewrite private absolute paths in docs and examples.
 - Add installation instructions, minimal examples, and reproducible tests.
-- Add a license only after the intended public license is decided.
+- Verify license metadata in both source and binary distributions.
 - Current status:
   - added README installation and verification commands;
   - added `docs/release_readiness.md` with the first public-push gate;
-  - kept license selection as an explicit unresolved user decision.
+  - adopted the [MIT license](../LICENSE).
 
 ## First-Pass Deliverables
 

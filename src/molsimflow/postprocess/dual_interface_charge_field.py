@@ -924,7 +924,7 @@ def assemble(args) -> int:
     ]
     fig.legend(handles=handles, loc="upper center", ncol=7, frameon=False, bbox_to_anchor=(0.5, 0.985))
     fig.suptitle("Gap-conditioned electric-field proxies around approaching nanobubbles", y=1.02, fontsize=12)
-    fig.text(0.5, 0.96, "SPC/E water charges; full-cell PBC Poisson solver; 20 ps block-bootstrap 95% CI", ha="center", color="#4D4D4D")
+    fig.text(0.5, 0.96, "SPC/E water charges; full-cell PBC Poisson solver; block-bootstrap 95% CI", ha="center", color="#4D4D4D")
     fig.tight_layout(rect=(0, 0, 1, 0.93))
     _save_figure(fig, figure_dir / "candidate_field_evolution_SA")
     plt.close(fig)
@@ -994,7 +994,7 @@ def assemble(args) -> int:
         ax.set_title(_case_display(label))
         ax.set_xlabel("Nominal gap $h$ (Å)")
         ax.grid(color="#ECECEC", lw=0.5)
-    axes[0].set_ylabel("20 ps block $E_n^{inner}-E_n^{outer}$ (V Å$^{-1}$)")
+    axes[0].set_ylabel("Block $E_n^{inner}-E_n^{outer}$ (V Å$^{-1}$)")
     if scatter is not None:
         fig.colorbar(scatter, ax=axes, label="OPES trajectory time (ns)", shrink=0.85)
     fig.suptitle("Trajectory-order diagnostic for the directional field contrast", y=1.03, fontsize=12)
@@ -1044,7 +1044,7 @@ def assemble(args) -> int:
         f"- Cases: {frames.case_label.nunique()} / {len(cases)}",
         f"- Frames: {len(frames)}",
         f"- Maximum absolute formal net charge: {max_charge_error:.3e} e",
-        f"- Gap-summary rows with fewer than four 20 ps blocks: {len(low_support)}",
+        f"- Gap-summary rows with fewer than four blocks: {len(low_support)}",
         f"- Charge conservation: {'PASS' if max_charge_error < 1e-9 else 'FAIL'}",
         "- Water model: SPC/E primary; TIP3P fixed-charge sensitivity retained in frame data.",
         "- Interpretation: PBC fixed-charge structural field proxy; no dynamic polarization and no unbiased kinetic claim.",

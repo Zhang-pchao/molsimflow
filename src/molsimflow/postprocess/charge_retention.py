@@ -282,7 +282,7 @@ def assemble(args) -> int:
     fig.legend(handles, labels, frameon=False, ncol=4, loc="upper center", bbox_to_anchor=(0.5, 0.89))
     fig.suptitle(
         "Charge-selective mobile-ion retention in the confined wet film\n"
-        "S systems; strict 3-D film; 20 ps joint block bootstrap; open markers have <4 blocks; Bulk-water-S is N/A",
+        "S systems; strict 3-D film; joint block bootstrap; open markers have <4 blocks; Bulk-water-S is N/A",
         fontsize=14,
         y=0.985,
     )
@@ -324,7 +324,7 @@ def assemble(args) -> int:
         "- State probabilities sum to one within numerical tolerance for every case/gap bin.\n"
         "- Bulk-water-S ion quantities are N/A, not zero.\n"
         "- Formal species charges are a classification proxy, not exact electrostatics.\n"
-        "- Radius sensitivity is tabulated at 17, 18, 19, and 20 A at fixed bubble-center distance.\n"
+        "- See nominal_surface_radius_A in multicase_radius_sensitivity_summary.csv for the radii tested at fixed bubble-center distance.\n"
         "- Gap bins are structural conditional ensembles, not kinetic time ordering.\n"
         "- Figure status: candidate for review; manuscript untouched.\n",
         encoding="utf-8",

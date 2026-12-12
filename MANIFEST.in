@@ -1,0 +1,4 @@
+include LICENSE CONTRIBUTING.md CHANGELOG.md
+include skills/molsimflow/SKILL.md
+recursive-include docs *.md
+include scripts/__init__.py scripts/audit_public_repo.py

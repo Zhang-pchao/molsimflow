@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "molsimflow"
-version = "0.4.0"
+version = "0.4.1"
 description = "Reusable molecular-simulation workflow tools for structure preparation, PLUMED generation, and MD analysis."
 readme = "README.md"
 license = { text = "MIT" }
@@ -17,6 +17,11 @@ classifiers = [
 dependencies = [
   "numpy",
 ]
+
+[project.urls]
+Repository = "https://github.com/Zhang-pchao/molsimflow"
+Documentation = "https://github.com/Zhang-pchao/molsimflow/blob/v0.4.1/docs/getting_started.md"
+Issues = "https://github.com/Zhang-pchao/molsimflow/issues"
 
 [project.optional-dependencies]
 analysis = [

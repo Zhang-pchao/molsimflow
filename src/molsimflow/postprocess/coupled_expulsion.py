@@ -514,7 +514,7 @@ def assemble(args) -> int:
 
     handles, legend_labels = axes[0, 0].get_legend_handles_labels()
     fig.legend(handles, legend_labels, frameon=False, ncol=5, loc="upper center", bbox_to_anchor=(0.5, 0.90))
-    fig.suptitle("Coupled confined-film water and mobile-ion organization\nS systems; 20 ps joint block bootstrap; open markers have <4 effective blocks", fontsize=14, y=0.985)
+    fig.suptitle("Coupled confined-film water and mobile-ion organization\nS systems; joint block bootstrap; open markers have <4 effective blocks", fontsize=14, y=0.985)
     png = figure_dir / "candidate_fig01_coupled_water_ion_expulsion.png"
     pdf = figure_dir / "candidate_fig01_coupled_water_ion_expulsion.pdf"
     fig.savefig(png, dpi=300, bbox_inches="tight")

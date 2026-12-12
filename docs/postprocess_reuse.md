@@ -131,3 +131,15 @@ These are Python APIs; the legacy command-line routes retain their defaults.
   Palette choices affect plots only. Preserve study choices in the caller.
 - For [complete-ring training data](pimd_dataset.md), keep force labels,
   loss coefficients and train/validation/test splits outside the FES pipeline.
+
+## Study-specific reporting
+
+For new systems, use the numerical APIs in the
+[interfacial guide](interfacial_architecture.md) and supply the case selection,
+geometry and time support in the caller. The historical figure assemblers in
+`dual_interface_ion_access`, `dual_interface_charge_field`, `charge_retention`
+and `coupled_expulsion` expect specific case labels or geometric conventions.
+Their figure directories can also determine shared manifest and report paths
+two levels above the figures. Use a dedicated study directory. Keep the
+per-case settings with any precomputed summaries, including the bootstrap
+duration and radius selection.

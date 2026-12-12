@@ -14,11 +14,7 @@ from typing import List, Optional
 PRIVATE_TEXT_PATTERNS = [
     re.compile(pattern)
     for pattern in [
-        "/home/" + "pengchao",
-        r"(?<![\w:/])/(?:home|Users|org|WORK|scratch)/[A-Za-z0-9_.-]+/",
-        "/" + "WORK" + "/",
-        "/opt/" + "gengzi",
-        "bubble_ion/" + "TiO",
+        r"(?<![\w:/])/(?:home|Users|org|WORK|scratch|opt)/[\w.-]+",
         r"conda activate\s+/(?:home|opt|WORK)",
         r"(?im)(?:^|[`$;&|])\s*(?:ssh|scp)\s+(?:[A-Za-z][A-Za-z0-9_.-]*|[0-9]+)\b",
         r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])",
@@ -152,7 +148,7 @@ def is_generated_path(rel_path: Path) -> bool:
 
 def scan_text_file(path: Path) -> list[str]:
     """Scan one text file for private patterns."""
-    if path.suffix.lower() not in TEXT_SUFFIXES:
+    if path.suffix.lower() not in TEXT_SUFFIXES and path.name not in {"LICENSE", "MANIFEST.in"}:
         return []
     try:
         text = path.read_text(encoding="utf-8", errors="ignore")

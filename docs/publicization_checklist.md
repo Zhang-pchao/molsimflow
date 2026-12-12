@@ -9,7 +9,7 @@ Run this checklist before publishing or opening a GitHub repository.
 - Replace personal defaults with CLI arguments, environment variables, or documented example config files.
 - Add tests or small fixtures for each migrated workflow.
 - Keep examples small enough for a normal checkout.
-- Decide on a license before public release.
+- Verify that the wheel and source distribution include the [MIT license](../LICENSE).
 
 Repository audit:
 

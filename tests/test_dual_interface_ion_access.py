@@ -5,10 +5,30 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from molsimflow.postprocess.dual_interface_ion_access import aggregate_ion_map, aggregate_water_map, summarize_windows
+from molsimflow.postprocess.dual_interface_ion_access import (
+    _plot_labels,
+    aggregate_ion_map,
+    aggregate_water_map,
+    summarize_windows,
+)
 
 
 class DualInterfaceIonAccessTest(unittest.TestCase):
+    def test_captions_follow_summary_parameters(self):
+        labels = _plot_labels((1.5, 4.0), (9.0, 12.5), 0.0075)
+        self.assertEqual(labels["interval"], "1.5 ≤ h < 4 Å")
+        self.assertEqual(labels["near"], "1.5–4 Å")
+        self.assertEqual(labels["wide"], "9–12.5 Å")
+        self.assertEqual(labels["block"], "7.5 ps")
+        self.assertIn("1.5$–$4", labels["ratio"])
+        self.assertIn("9$–$12.5", labels["ratio"])
+        default = _plot_labels((2, 6), (10, 14), 0.02)
+        self.assertEqual(default["block"], "20 ps")
+        self.assertEqual(default["ratio"], (
+            r"$\rho_{\mathrm{water}}(2$–$6\ \mathrm{Å})$/"
+            r"$\rho_{\mathrm{water}}(10$–$14\ \mathrm{Å})$"
+        ))
+
     def test_water_map_uses_frame_volume_exposure(self):
         rows = pd.DataFrame(
             {

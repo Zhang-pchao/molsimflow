@@ -300,7 +300,28 @@ def _errorbar(ax, x: float, low: float, high: float, y: float, **kwargs) -> None
     ax.errorbar(x, y, **kwargs)
 
 
+def _plot_labels(
+    near: tuple[float, float], wide: tuple[float, float], block_ns: float
+) -> dict[str, str]:
+    """Describe the gap intervals and resampling blocks used in the summary."""
+
+    def density(window: tuple[float, float]) -> str:
+        left, right = window
+        return rf"$\rho_{{\mathrm{{water}}}}({left:g}$–${right:g}\ \mathrm{{Å}})$"
+
+    return {
+        "interval": f"{near[0]:g} ≤ h < {near[1]:g} Å",
+        "near": f"{near[0]:g}–{near[1]:g} Å",
+        "wide": f"{wide[0]:g}–{wide[1]:g} Å",
+        "ratio": f"{density(near)}/{density(wide)}",
+        "block": f"{1000 * block_ns:g} ps",
+    }
+
+
 def assemble(args) -> int:
+    near = (args.near_left_A, args.near_right_A)
+    wide = (args.wide_left_A, args.wide_right_A)
+    captions = _plot_labels(near, wide, args.block_ns)
     pd = _pandas()
     import matplotlib
 
@@ -342,8 +363,8 @@ def assemble(args) -> int:
             summarize_windows(
                 frame,
                 label,
-                (args.near_left_A, args.near_right_A),
-                (args.wide_left_A, args.wide_right_A),
+                near,
+                wide,
                 args.block_ns,
                 args.bootstrap_samples,
                 args.random_seed + index,
@@ -404,7 +425,7 @@ def assemble(args) -> int:
             ax.set_ylabel(r"Radial coordinate $\rho$ (Å)")
         else:
             ax.set_yticklabels([])
-        ax.set_title(f"{panel}  {CASE_DISPLAY[label]}\n2 ≤ h < 6 Å; n = {len(near_frame)} frames", loc="left")
+        ax.set_title(f"{panel}  {CASE_DISPLAY[label]}\n{captions['interval']}; n = {len(near_frame)} frames", loc="left")
     if image is not None:
         colorbar = fig.colorbar(image, cax=colorbar_axis, orientation="horizontal")
         colorbar.set_label(r"Water O number density (Å$^{-3}$)")
@@ -441,7 +462,7 @@ def assemble(args) -> int:
     low = max(0.0, float(np.nanmin(finite_ratio)) - 0.08)
     high = float(np.nanmax(finite_ratio)) + 0.08
     ax_water.set_xlim(low, high)
-    ax_water.set_xlabel(r"$\rho_{\mathrm{water}}(2$–$6\ \mathrm{Å})/\rho_{\mathrm{water}}(10$–$14\ \mathrm{Å})$")
+    ax_water.set_xlabel(captions["ratio"])
     ax_water.set_title("d  Confined-water density response", loc="left", pad=8)
     ax_water.grid(axis="x", color="#DDDDDD", lw=0.6)
 
@@ -467,8 +488,8 @@ def assemble(args) -> int:
     ax_access.grid(axis="x", color="#DDDDDD", lw=0.6)
     ax_access.legend(
         handles=[
-            Line2D([0], [0], marker="s", color="none", markeredgecolor="#333333", markerfacecolor="white", label="10–14 Å", markersize=6),
-            Line2D([0], [0], marker="o", color="none", markeredgecolor="#B23A70", markerfacecolor="#B23A70", label="2–6 Å", markersize=6),
+            Line2D([0], [0], marker="s", color="none", markeredgecolor="#333333", markerfacecolor="white", label=captions["wide"], markersize=6),
+            Line2D([0], [0], marker="o", color="none", markeredgecolor="#B23A70", markerfacecolor="#B23A70", label=captions["near"], markersize=6),
         ],
         frameon=False,
         ncol=2,
@@ -476,7 +497,7 @@ def assemble(args) -> int:
     )
 
     fig.suptitle("Three-dimensional ion access to the dual-interface wet film", fontsize=14, y=0.992)
-    fig.text(0.5, 0.955, "S systems; cylindrical volume statistics; 20 ps block-bootstrap 95% CI", ha="center", va="top", fontsize=9, color="#4D4D4D")
+    fig.text(0.5, 0.955, f"Cylindrical volume statistics, {captions['block']} block-bootstrap 95% CI", ha="center", va="top", fontsize=9, color="#4D4D4D")
     png = figure_dir / "candidate_figure6_3d_ion_access.png"
     pdf = figure_dir / "candidate_figure6_3d_ion_access.pdf"
     fig.savefig(png, dpi=300, bbox_inches="tight")
