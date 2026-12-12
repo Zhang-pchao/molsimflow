@@ -284,6 +284,7 @@ def _plot(
     series: Sequence[tuple[str, list[dict[str, str]], list[dict[str, object]]]],
     output: Path,
     smoothing_ps: float,
+    case_colors: Mapping[str, str] | None = None,
 ) -> None:
     import matplotlib
 
@@ -294,6 +295,7 @@ def _plot(
         "oh_only": "#4C78A8", "ch3_only": "#F58518",
         "mixed291": "#54A24B", "mixed275": "#E45756",
     }
+    preferred_colors.update(case_colors or {})
     fallback_colors = plt.get_cmap("tab10").colors
     case_ids = list(dict.fromkeys(
         rows[0]["case_id"] for _, rows, _ in series if rows
@@ -347,6 +349,14 @@ def run_contract(contract_path: Path, output_path: Path) -> dict[str, object]:
     cases = raw.get("cases")
     if not isinstance(cases, list) or not cases:
         raise ValueError("cases must be a nonempty list")
+    case_colors = raw.get("case_colors", {})
+    if not isinstance(case_colors, dict) or not all(isinstance(v, str) for v in case_colors.values()):
+        raise ValueError("case_colors must map case identifiers to color strings")
+    if case_colors and raw.get("write_plots", True):
+        from matplotlib.colors import is_color_like
+
+        if not all(is_color_like(v) for v in case_colors.values()):
+            raise ValueError("Invalid plot color in case_colors")
     base = contract_path.parent
     output.mkdir(parents=True)
     calibrations, all_events, all_modes, sensitivities = [], [], [], []
@@ -451,7 +461,7 @@ def run_contract(contract_path: Path, output_path: Path) -> dict[str, object]:
     write_tsv(output / "event_sensitivity.tsv", sensitivities, SENSITIVITY_FIELDS)
     write_tsv(output / "input_manifest.tsv", input_rows, ("role", "path", "size_bytes", "sha256"))
     if bool(raw.get("write_plots", True)):
-        _plot(plot_series, output, float(raw["smoothing_ps"]))
+        _plot(plot_series, output, float(raw["smoothing_ps"]), case_colors)
     valid = sum(event["validity_status"] == "VALID" for event in all_events)
     ambiguous = len(all_events) - valid
     summary = {

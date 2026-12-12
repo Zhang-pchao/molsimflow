@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import csv
 import gzip
-import hashlib
 import json
 import math
 from collections import defaultdict
@@ -19,20 +18,16 @@ from pathlib import Path
 
 import numpy as np
 
+from molsimflow.postprocess.resampling import average_ranks as _rank
+
+from molsimflow.io.hashes import sha256_file as _sha256
+
 from molsimflow.io.lammps_dump import box_lengths, iter_lammps_dump_frames
 
 
 def _resolve(base: Path, value: object) -> Path:
     path = Path(str(value)).expanduser()
     return path.resolve() if path.is_absolute() else (base / path).resolve()
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _read_rows(path: Path, *, delimiter: str | None = None) -> list[dict[str, str]]:
@@ -130,20 +125,6 @@ def _slope_mps(times_ps: Sequence[float], positions_A: Sequence[float]) -> float
     if len(times) < 2 or np.ptp(times) <= 0.0:
         return math.nan
     return 100.0 * float(np.polyfit(times, positions, 1)[0])
-
-
-def _rank(values: Sequence[float]) -> np.ndarray:
-    data = np.asarray(values, dtype=float)
-    order = np.argsort(data, kind="mergesort")
-    ranks = np.empty(len(data), dtype=float)
-    start = 0
-    while start < len(data):
-        end = start + 1
-        while end < len(data) and data[order[end]] == data[order[start]]:
-            end += 1
-        ranks[order[start:end]] = 0.5 * (start + end - 1) + 1.0
-        start = end
-    return ranks
 
 
 def _spearman(x: Sequence[float], y: Sequence[float]) -> tuple[float, int]:

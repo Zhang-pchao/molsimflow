@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import math
 from collections import Counter
 from pathlib import Path
 from typing import Mapping, Optional, Sequence
 
 import numpy as np
+
+from molsimflow.io.hashes import sha256_file
 
 
 MOBILE_CHARGE = {
@@ -262,7 +263,7 @@ def _artifact_manifest(paths: Sequence[Path]):
             {
                 "path": str(path.resolve()),
                 "size_bytes": path.stat().st_size,
-                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "sha256": sha256_file(path),
             }
         )
     return pd.DataFrame(rows)

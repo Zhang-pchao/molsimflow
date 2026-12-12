@@ -23,17 +23,34 @@ def residualize(values: np.ndarray, controls: np.ndarray) -> np.ndarray:
     return result
 
 
+def average_ranks(values: np.ndarray) -> np.ndarray:
+    """Return one-based mean ranks for ties in an already selected vector."""
+    values = np.asarray(values, dtype=float)
+    if values.ndim != 1:
+        raise ValueError("Expected a one-dimensional rank input")
+    order = np.argsort(values, kind="mergesort")
+    ranks = np.empty(values.size, dtype=float)
+    sorted_values = values[order]
+    start = 0
+    while start < values.size:
+        end = start + 1
+        while end < values.size and sorted_values[end] == sorted_values[start]:
+            end += 1
+        average_rank = 0.5 * (start + end - 1) + 1.0
+        ranks[order[start:end]] = average_rank
+        start = end
+    return ranks
+
+
 def spearman(x: np.ndarray, y: np.ndarray) -> float:
     """Paired finite-row rank correlation with mean ranks for ties."""
-    from scipy.stats import rankdata
-
     x, y = np.asarray(x, float), np.asarray(y, float)
     if x.ndim != 1 or y.shape != x.shape:
         raise ValueError("Rank correlation requires matching one-dimensional values")
     valid = np.isfinite(x) & np.isfinite(y)
     if valid.sum() < 3:
         return math.nan
-    rx, ry = rankdata(x[valid]), rankdata(y[valid])
+    rx, ry = average_ranks(x[valid]), average_ranks(y[valid])
     if np.std(rx) == 0 or np.std(ry) == 0:
         return math.nan
     return float(np.corrcoef(rx, ry)[0, 1])

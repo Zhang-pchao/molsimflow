@@ -18,6 +18,8 @@ from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
+from molsimflow.postprocess.resampling import average_ranks as _average_ranks
+
 
 DEFAULT_METADATA_COLUMNS = {
     "case_label",
@@ -397,21 +399,6 @@ def _pearson(x: np.ndarray, y: np.ndarray) -> float:
     if float(np.std(x)) <= 0.0 or float(np.std(y)) <= 0.0:
         return math.nan
     return float(np.corrcoef(x, y)[0, 1])
-
-
-def _average_ranks(values: np.ndarray) -> np.ndarray:
-    order = np.argsort(values, kind="mergesort")
-    ranks = np.empty(values.size, dtype=float)
-    sorted_values = values[order]
-    start = 0
-    while start < values.size:
-        end = start + 1
-        while end < values.size and sorted_values[end] == sorted_values[start]:
-            end += 1
-        average_rank = 0.5 * (start + end - 1) + 1.0
-        ranks[order[start:end]] = average_rank
-        start = end
-    return ranks
 
 
 def _spearman(x: np.ndarray, y: np.ndarray) -> float:

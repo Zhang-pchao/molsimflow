@@ -112,3 +112,22 @@ region and titles. The flow panel still reads the documented front/rear velocity
 columns from LOCAL-FLOW-AND-TOPOLOGY.tsv; ion selections come from
 FIXED-GRID-ION-WATER.tsv. Omitting config retains the original study plot.
 These are Python APIs; the legacy command-line routes retain their defaults.
+
+## Explicit analysis settings
+
+- For a new cell, pass `--box-lengths-A LX LY LZ` to both dual-interface
+  ion commands. Supply three positive finite orthorhombic lengths in angstrom.
+  Omission keeps the historical study cell. No cell is inferred from an ion subset.
+- The TPCL force-step analyzer accepts `--contact-quantile` in [0, 1].
+  The default 0.80 includes ties and keeps the original contract. Overrides
+  are recorded. The kinematic event selector remains separate.
+- `tpcl_observable_qualification.qualify_detector` accepts an ordered
+  `case_ids` sequence for the injected-signal experiment. The complete
+  study report still requires its original paired cohort.
+- Set `write_study_report` to JSON false in a Stage C contract to produce
+  numerical tables without the historical mechanism narrative or figure.
+  The existing input tables, geometric labels and support rules still apply.
+- `nanobubble_edge_events` accepts a `case_colors` object keyed by case ID.
+  Palette choices affect plots only. Preserve study choices in the caller.
+- For [complete-ring training data](pimd_dataset.md), keep force labels,
+  loss coefficients and train/validation/test splits outside the FES pipeline.

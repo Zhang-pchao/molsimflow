@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import json
 import math
 from collections import defaultdict
@@ -19,6 +18,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
+
+from molsimflow.io.hashes import sha256_file as _sha256
 
 from molsimflow.io.lammps_dump import box_lengths, iter_lammps_dump_records, minimum_image_vectors, periodic_center
 from molsimflow.postprocess.constant_force_species_timeseries import (
@@ -82,14 +83,6 @@ NETWORK_FIELDS = (
     "surface_hbond_broken_membership_count",
     "sioh_surface_hbond_count",
 )
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _write_tsv(path: Path, rows: Sequence[Mapping[str, object]], fields: Sequence[str] | None = None) -> None:
@@ -679,13 +672,20 @@ def build_detector_trace(
     return rows
 
 
-def qualify_detector(reference_analysis: Path) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+def qualify_detector(
+    reference_analysis: Path,
+    *,
+    case_ids: Sequence[str] = ("ch3_only", "mixed291"),
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     trials: list[dict[str, object]] = []
     amplitudes = (0.0, 0.25, 0.50, 1.0, 2.0)
     durations = (0.05, 0.10, 0.25, 0.50, 1.0)
     centers = (10.0, 35.0, 65.0, 90.0)
     modes = ("coherent", "leading_only", "trailing_only", "opposing", "retreat")
-    for case_id in ("ch3_only", "mixed291"):
+    if (isinstance(case_ids, str) or not case_ids or len(set(case_ids)) != len(case_ids)
+            or any(not case or Path(case).name != case for case in case_ids)):
+        raise ValueError("Expected distinct nonempty case identifiers")
+    for case_id in case_ids:
         base_rows = _read_tsv(reference_analysis / "02_kinematics" / f"{case_id}__f0_shared.tsv")
         for axis in ("x", "y"):
             for amplitude in amplitudes:

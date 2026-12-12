@@ -10,13 +10,14 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
-import hashlib
 import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
+
+from molsimflow.io.hashes import sha256_file
 
 from molsimflow.postprocess.dual_interface_water import (
     _bootstrap_ratio,
@@ -26,6 +27,7 @@ from molsimflow.postprocess.dual_interface_water import (
 )
 
 
+LEGACY_BOX_LENGTHS_A = (113.65520574, 75.6507936, 220.39056371)
 COULOMB_V_A_PER_E = 14.399645478
 ALLOWED_CHARGES = {
     "H3O_plus": 1.0,
@@ -37,13 +39,28 @@ ALLOWED_CHARGES = {
 }
 
 
+def validate_box_lengths(lengths: Sequence[float]) -> None:
+    """Require three finite orthorhombic lengths in Angstrom."""
+    if len(lengths) != 3 or not all(math.isfinite(x) and x > 0 for x in lengths):
+        raise ValueError("Box lengths must be three positive finite values")
+
+
+def add_box_argument(parser: argparse.ArgumentParser) -> None:
+    """Share geometry options across the two ion analysis commands."""
+    parser.add_argument(
+        "--box-lengths-A", type=float, nargs=3, default=LEGACY_BOX_LENGTHS_A,
+        metavar=("LX", "LY", "LZ"),
+        help="Orthorhombic lengths in Angstrom. Omission selects the historical study cell.",
+    )
+
+
 @dataclass(frozen=True)
 class IonConfig:
     gap_windows_A: Tuple[Tuple[float, float], ...] = ((4.0, 6.0), (12.0, 14.0))
     nominal_radius_a_A: float = 19.0
     nominal_radius_b_A: float = 19.0
     state: str = "separated"
-    box_lengths_A: Tuple[float, float, float] = (113.65520574, 75.6507936, 220.39056371)
+    box_lengths_A: Tuple[float, float, float] = LEGACY_BOX_LENGTHS_A
     s_min_A: float = -24.0
     s_max_A: float = 24.0
     z_min_A: float = -24.0
@@ -64,7 +81,8 @@ class IonConfig:
             raise ValueError("Invalid gap windows")
         if self.epsilon_r <= 0 or self.softening_A <= 0 or self.block_ns <= 0:
             raise ValueError("epsilon_r, softening_A, and block_ns must be positive")
-        if min(self.box_lengths_A) <= 0 or min(self.s_bins, self.z_bins) <= 0:
+        validate_box_lengths(self.box_lengths_A)
+        if min(self.s_bins, self.z_bins) <= 0:
             raise ValueError("Box lengths and bin counts must be positive")
 
 
@@ -391,7 +409,7 @@ def analyze_case(case: IonCaseSpec, output_dir: Path, config: IonConfig) -> Dict
     for name, path in outputs.items():
         if name == "manifest":
             continue
-        manifest.append({"artifact": name, "path": str(path.resolve()), "size_bytes": path.stat().st_size, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
+        manifest.append({"artifact": name, "path": str(path.resolve()), "size_bytes": path.stat().st_size, "sha256": sha256_file(path)})
     _write_csv(outputs["manifest"], manifest)
     return outputs
 
@@ -528,6 +546,7 @@ def build_parser() -> argparse.ArgumentParser:
     assemble.add_argument("--output-root", type=Path, required=True)
     assemble.add_argument("--figure-dir", type=Path, required=True)
     for target in (analyze, assemble):
+        add_box_argument(target)
         target.add_argument("--gap-window", action="append", default=[])
         target.add_argument("--epsilon-r", type=float, default=78.5)
         target.add_argument("--softening-A", type=float, default=2.0)
@@ -541,10 +560,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     windows = tuple(parse_gap_window(item) for item in args.gap_window) or ((4.0, 6.0), (12.0, 14.0))
     config = IonConfig(
+        box_lengths_A=tuple(args.box_lengths_A),
         gap_windows_A=windows, epsilon_r=args.epsilon_r, softening_A=args.softening_A,
         block_ns=args.block_ns, bootstrap_samples=args.bootstrap_samples,
         max_frames_per_window=getattr(args, "max_frames_per_window", 0),
     )
+    validate_box_lengths(config.box_lengths_A)
     if args.command == "analyze-case":
         case = read_case_manifest(args.case_manifest, args.case_index, args.case_label)
         outputs = analyze_case(case, Path(args.output_root) / case.case_label, config)

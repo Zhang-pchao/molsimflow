@@ -524,6 +524,9 @@ def run_contract(contract_path: Path, output_path: Path) -> dict[str, object]:
     contract = json.loads(contract_path.read_text(encoding="utf-8"))
     if int(contract.get("schema_version", -1)) != 1:
         raise ValueError("schema_version must be 1")
+    study_report = contract.get("write_study_report", True)
+    if not isinstance(study_report, bool):
+        raise ValueError("write_study_report must be boolean")
     base = contract_path.parent
     full_window_ps = _finite(contract["full_window_ps"])
     block_ps = _finite(contract.get("block_ps", 50.0))
@@ -595,24 +598,25 @@ def run_contract(contract_path: Path, output_path: Path) -> dict[str, object]:
         for path in sorted(input_paths)
     ]
     write_tsv(output / "input_manifest.tsv", input_rows, ("path", "size_bytes", "sha256"))
-    _plot(
-        response_rows,
-        stage_b_categories,
-        replica_categories,
-        event_correlations,
-        layer_correlations,
-        output,
-    )
-    (output / "STAGE-C-REPORT.md").write_text(
-        _report(
+    if study_report:
+        _plot(
             response_rows,
             stage_b_categories,
             replica_categories,
             event_correlations,
             layer_correlations,
-        ),
-        encoding="utf-8",
-    )
+            output,
+        )
+        (output / "STAGE-C-REPORT.md").write_text(
+            _report(
+                response_rows,
+                stage_b_categories,
+                replica_categories,
+                event_correlations,
+                layer_correlations,
+            ),
+            encoding="utf-8",
+        )
     event_values = [
         abs(_finite(row["pearson_r"]))
         for row in event_correlations

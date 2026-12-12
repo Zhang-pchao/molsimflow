@@ -111,6 +111,15 @@ def test_contract_plot_accepts_non_surface_case_id(tmp_path: Path) -> None:
     summary = run_contract(contract, output)
     assert summary["status"] == "PASS"
     assert (output / "edge_event_overview.png").is_file()
+    options = json.loads(contract.read_text())
+    options["case_colors"] = {"hcl_63pairs": "#6744bf"}
+    contract.write_text(json.dumps(options))
+    styled = tmp_path / "styled"
+    run_contract(contract, styled)
+    for name in ("calibration.tsv", "edge_events.tsv", "response_modes.tsv", "event_sensitivity.tsv"):
+        assert (styled / name).read_bytes() == (output / name).read_bytes()
+    figure = "edge_event_overview.png"
+    assert (styled / figure).read_bytes() != (output / figure).read_bytes()
 
 
 def test_cli_registers_edge_analysis_commands(tmp_path: Path) -> None:

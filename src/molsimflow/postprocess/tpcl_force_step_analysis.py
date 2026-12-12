@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import json
 import math
 import re
@@ -18,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+from molsimflow.io.hashes import sha256_file as _sha256
 
 from molsimflow.io.lammps_dump import (
     box_lengths,
@@ -45,14 +46,6 @@ class RunSpec:
     substrate_atoms: int
     start_step: int
     timestep_fs: float
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as handle:
-        for block in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
 
 
 def _write_tsv(path: Path, rows: Sequence[Mapping[str, object]]) -> None:
@@ -490,6 +483,16 @@ def _donates(oh_vectors: np.ndarray, donor_to_acceptor: np.ndarray, angle_deg: f
     return bool(np.any(cosines >= math.cos(math.radians(angle_deg))))
 
 
+def radial_contact_mask(radial: np.ndarray, quantile: float = 0.80) -> np.ndarray:
+    """Select the outer contact population, including ties at the threshold."""
+    radii = np.asarray(radial, dtype=float)
+    if radii.ndim != 1 or not radii.size or not np.isfinite(radii).all():
+        raise ValueError("Expected a finite nonempty vector of contact radii")
+    if not 0 <= quantile <= 1:
+        raise ValueError("Contact quantile must be in [0, 1]")
+    return radii >= np.quantile(radii, quantile)
+
+
 def _pair_sets_for_frame(
     frame,
     run: RunSpec,
@@ -498,6 +501,8 @@ def _pair_sets_for_frame(
     frozen_sioh_ids: frozenset[int] | None,
     contact_height_A: float,
     oo_cutoff_A: float,
+    *,
+    contact_quantile: float = 0.80,
 ) -> tuple[frozenset[int], set[tuple[int, int]], set[tuple[int, int]], int]:
     ids, types, coordinates = _frame_arrays(frame)
     symbols = np.asarray([type_symbols[int(atom_type)] for atom_type in types])
@@ -541,7 +546,7 @@ def _pair_sets_for_frame(
         minimum_image_vectors(contact_positions - contact_positions[0], lengths), axis=0
     )
     radial = np.linalg.norm(minimum_image_vectors(contact_positions - center, lengths)[:, :2], axis=1)
-    tpcl_mask = radial >= np.quantile(radial, 0.80)
+    tpcl_mask = radial_contact_mask(radial, contact_quantile)
     tpcl_ids = contact_ids[tpcl_mask]
     tpcl_positions = contact_positions[tpcl_mask]
 
@@ -581,6 +586,8 @@ def extract_anchor_dynamics(
     run: RunSpec,
     contact_height_A: float,
     oo_cutoff_A: float,
+    *,
+    contact_quantile: float = 0.80,
 ) -> list[dict[str, object]]:
     type_symbols = read_type_symbols(run.model_data)
     fixed_carbon_h = identify_fixed_carbon_hydrogen_ids(run.model_data, type_symbols, 1.25)
@@ -597,6 +604,7 @@ def extract_anchor_dynamics(
             frozen_sioh,
             contact_height_A,
             oo_cutoff_A,
+            contact_quantile=contact_quantile,
         )
         if frozen_sioh is None:
             frozen_sioh = current_sioh
@@ -800,7 +808,10 @@ def analyze_package(
     *,
     contact_height_A: float = 5.0,
     oo_cutoff_A: float = 3.5,
+    contact_quantile: float = 0.80,
 ) -> dict[str, object]:
+    if not 0 <= contact_quantile <= 1:
+        raise ValueError("Contact quantile must be in [0, 1]")
     root = Path(package_root).resolve()
     output = Path(output_dir).resolve()
     if output.exists():
@@ -820,6 +831,8 @@ def analyze_package(
         "independence_warning": "time blocks are descriptive and are not independent replicas",
         "causal_scope": "event association only; no causal free-energy or converged rate claim",
     }
+    if contact_quantile != 0.80:
+        contract["contact_quantile"] = contact_quantile
     (output / "00_contract" / "ANALYSIS-CONTRACT.json").write_text(json.dumps(contract, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     input_rows: list[dict[str, object]] = []
     for run in runs:
@@ -842,7 +855,9 @@ def analyze_package(
             contact_height_A,
             fixed_contact_counts[run.case_id],
         )
-        anchors[key] = extract_anchor_dynamics(run, contact_height_A, oo_cutoff_A)
+        anchors[key] = extract_anchor_dynamics(
+            run, contact_height_A, oo_cutoff_A, contact_quantile=contact_quantile
+        )
         _write_tsv(output / "02_kinematics" / f"{run.case_id}__{run.branch_id}.tsv", kinematics[key])
         _write_tsv(output / "05_anchors" / f"{run.case_id}__{run.branch_id}.tsv", anchors[key])
 
@@ -936,6 +951,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--package-root", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--contact-height-A", type=float, default=5.0)
+    parser.add_argument("--contact-quantile", type=float, default=0.80)
     parser.add_argument("--oo-cutoff-A", type=float, default=3.5)
     return parser
 
@@ -947,6 +963,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         args.output_dir,
         contact_height_A=args.contact_height_A,
         oo_cutoff_A=args.oo_cutoff_A,
+        contact_quantile=args.contact_quantile,
     )
     print(json.dumps(summary, sort_keys=True))
     return 0

@@ -12,15 +12,18 @@ from __future__ import annotations
 import argparse
 import csv
 import gzip
-import hashlib
 import math
 from pathlib import Path
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
+from molsimflow.io.hashes import sha256_file
+
 from molsimflow.postprocess.dual_interface_ion import (
     ALLOWED_CHARGES,
+    add_box_argument,
+    validate_box_lengths,
     local_basis,
     minimum_image,
     validate_species_charge,
@@ -268,12 +271,13 @@ def _gap_summary(frame_rows: Sequence[Mapping[str, object]], config, rng) -> Lis
 def _manifest_rows(paths: Sequence[Path]) -> List[Dict[str, object]]:
     rows = []
     for path in sorted(paths):
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        digest = sha256_file(path)
         rows.append({"path": str(path), "size_bytes": path.stat().st_size, "sha256": digest})
     return rows
 
 
 def analyze_case(args) -> int:
+    validate_box_lengths(args.box_lengths_A)
     case = _case_rows(Path(args.case_manifest), args.case_label)
     config = args
     frame, lookup = _load_frames(case, config)
@@ -436,7 +440,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--phi-bins", type=int, default=12)
     parser.add_argument("--block-ns", type=float, default=0.020)
     parser.add_argument("--bootstrap-samples", type=int, default=1000)
-    parser.add_argument("--box-lengths-A", type=float, nargs=3, default=(113.65520574, 75.6507936, 220.39056371))
+    add_box_argument(parser)
     parser.add_argument("--state", default="separated")
     parser.add_argument("--random-seed", type=int, default=20260821)
     parser.add_argument("--cloud-points", type=int, default=1800)
