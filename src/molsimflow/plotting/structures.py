@@ -98,14 +98,9 @@ def bond_components(atom_count: int, pairs: Iterable[tuple[int, int]]) -> list[t
     """
     if isinstance(atom_count, bool) or not isinstance(atom_count, Integral) or atom_count < 0:
         raise ValueError("atom_count must be a nonnegative integer")
-    parent = list(range(atom_count))
+    from molsimflow.postprocess.centroids import UnionFind
 
-    def root(index: int) -> int:
-        while parent[index] != index:
-            parent[index] = parent[parent[index]]
-            index = parent[index]
-        return index
-
+    components = UnionFind(int(atom_count))
     for pair in pairs:
         try:
             left, right = pair
@@ -116,11 +111,11 @@ def bond_components(atom_count: int, pairs: Iterable[tuple[int, int]]) -> list[t
             for i in (left, right)
         ) or left == right:
             raise ValueError("Bond indices must be distinct integers in range")
-        parent[root(int(right))] = root(int(left))
+        components.union(int(left), int(right))
 
     groups: dict[int, list[int]] = {}
     for index in range(atom_count):
-        groups.setdefault(root(index), []).append(index)
+        groups.setdefault(components.find(index), []).append(index)
     return [tuple(group) for group in groups.values()]
 
 

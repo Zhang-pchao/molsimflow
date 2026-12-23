@@ -60,6 +60,8 @@ def test_local_ess_rejects_invalid_grids(changed):
 
 
 def test_barrier_windows_are_explicit_and_old_defaults_survive(tmp_path):
+    from molsimflow.cli import main
+
     data = tmp_path / "curve.dat"
     np.savetxt(data, [[0, 0, 0], [80, 3, 0], [240, 1, 0]])
     args = ["--curve", str(data), "sample", "group", "--output-dir"]
@@ -70,6 +72,10 @@ def test_barrier_windows_are_explicit_and_old_defaults_survive(tmp_path):
     ]:
         dest = tmp_path / name
         assert fes.main([*args, str(dest), *flags]) == 0
+        alternative = tmp_path / (name + "-cli")
+        assert main(["postprocess", "fes-barriers", *args, str(alternative), *flags]) == 0
+        for table in dest.glob("*.csv"):
+            assert table.read_bytes() == (alternative / table.name).read_bytes()
         with (dest / "fes_barrier_summary.csv").open() as f:
             assert [row["barrier_region"] for row in csv.DictReader(f)] == expected
     with pytest.raises(SystemExit):

@@ -24,7 +24,7 @@ assert np.isclose(support.max_share, 0.75)
 
 # Each row is a matched time block. Here kBT is in the desired energy unit.
 delta = omit_block_free_energy(state, reference, kbt=1.)
-np.testing.assert_allclose(delta, -np.log([3/4, 1., 1/4]))
+np.testing.assert_allclose(delta, -np.log([3/4, 1., 1/4]), atol=1e-12)
 ```
 
 The Kish count is the squared sum divided by the sum of squares. Empty or
@@ -64,7 +64,7 @@ preserve within-path correlations.
 For a two-column curve with a CV and free energy, run
 
 ```bash
-python -m molsimflow.postprocess.fes_analysis --curve curve.dat sample group \
+molsimflow postprocess fes-barriers --curve curve.dat sample group \
   --uncertainty-column -1 --full-range --output-dir barriers
 ```
 

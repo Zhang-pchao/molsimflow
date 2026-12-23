@@ -2978,8 +2978,8 @@ def _curve_specs_from_args(args: argparse.Namespace) -> List[FesCurveSpec]:
     return specs
 
 
-def get_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Process 1D FES curves and compute barrier summaries")
+def add_barrier_arguments(parser: argparse.ArgumentParser) -> None:
+    """Register shared curve and window options for both command entry points."""
     parser.add_argument("--manifest", type=Path, help="CSV with path,label,group,dataset_key columns")
     parser.add_argument(
         "--curve",
@@ -3004,6 +3004,11 @@ def get_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument("--cv-column", type=int, default=0, help="Zero-based CV column index")
     parser.add_argument("--free-energy-column", type=int, default=1, help="Zero-based free-energy column index")
     parser.add_argument("--uncertainty-column", type=int, default=2, help="Zero-based uncertainty column index; use -1 to disable")
+
+
+def get_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Process 1D FES curves and compute barrier summaries")
+    add_barrier_arguments(parser)
     return parser.parse_args(argv)
 
 
@@ -3326,7 +3331,11 @@ def run_fes_cumulative_reweight_manifest(argv: Optional[Sequence[str]] = None) -
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    args = get_args(argv)
+    return run_fes_barriers(get_args(argv))
+
+
+def run_fes_barriers(args: argparse.Namespace) -> int:
+    """Run the barrier command on parsed arguments."""
     try:
         specs = _curve_specs_from_args(args)
         windows = FULL_RANGE_WINDOWS if args.full_range else DEFAULT_BARRIER_WINDOWS

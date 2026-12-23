@@ -1687,38 +1687,6 @@ def _cmd_postprocess_bridge_ion_occupancy(args: argparse.Namespace) -> int:
     return bridge_main(workflow_args)
 
 
-def _cmd_postprocess_fes_barriers(args: argparse.Namespace) -> int:
-    from molsimflow.postprocess.fes_analysis import main as fes_main
-
-    workflow_args = ["--output-dir", str(args.output_dir)]
-    if args.manifest is not None:
-        workflow_args.extend(["--manifest", str(args.manifest)])
-    for curve in args.curve or []:
-        workflow_args.append("--curve")
-        workflow_args.extend([str(curve[0]), curve[1], curve[2]])
-    for window in args.barrier_window or []:
-        workflow_args.extend(["--barrier-window", window])
-    workflow_args.extend(
-        [
-            f"--reference-low={args.reference_low}",
-            f"--reference-high={args.reference_high}",
-            f"--zero-low={args.zero_low}",
-            f"--zero-high={args.zero_high}",
-            "--smooth-window",
-            str(args.smooth_window),
-            "--smooth-passes",
-            str(args.smooth_passes),
-            "--cv-column",
-            str(args.cv_column),
-            "--free-energy-column",
-            str(args.free_energy_column),
-            "--uncertainty-column",
-            str(args.uncertainty_column),
-        ]
-    )
-    return fes_main(workflow_args)
-
-
 def _cmd_postprocess_fes_reweight(args: argparse.Namespace) -> int:
     from molsimflow.postprocess.fes_analysis import run_fes_reweight
 
@@ -3053,28 +3021,6 @@ def _add_bridge_ion_occupancy_postprocess_args(parser: argparse.ArgumentParser) 
     parser.add_argument("--gap-bin-width-A", type=float, default=2.0)
     parser.add_argument("--min-bin-count", type=int, default=1)
     parser.add_argument("--time-tolerance-ns", type=float, default=0.0015)
-
-
-def _add_fes_barriers_postprocess_args(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--manifest", type=Path, help="CSV with path,label,group,dataset_key columns")
-    parser.add_argument(
-        "--curve",
-        nargs=3,
-        action="append",
-        metavar=("PATH", "LABEL", "GROUP"),
-        help="Explicit curve input; may be repeated",
-    )
-    parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--barrier-window", action="append", help="Window as name:low:high; may be repeated")
-    parser.add_argument("--reference-low", type=float, default=float("-inf"))
-    parser.add_argument("--reference-high", type=float, default=float("inf"))
-    parser.add_argument("--zero-low", type=float, default=float("-inf"))
-    parser.add_argument("--zero-high", type=float, default=float("inf"))
-    parser.add_argument("--smooth-window", type=int, default=1)
-    parser.add_argument("--smooth-passes", type=int, default=1)
-    parser.add_argument("--cv-column", type=int, default=0, help="Zero-based CV column index")
-    parser.add_argument("--free-energy-column", type=int, default=1, help="Zero-based free-energy column index")
-    parser.add_argument("--uncertainty-column", type=int, default=2, help="Zero-based uncertainty column index; use -1 to disable")
 
 
 def _add_fes_reweight_postprocess_args(parser: argparse.ArgumentParser) -> None:
@@ -4421,8 +4367,10 @@ def build_parser() -> argparse.ArgumentParser:
         "fes-barriers",
         help="Process 1D FES curves and compute barrier summaries",
     )
-    _add_fes_barriers_postprocess_args(fes_barriers)
-    fes_barriers.set_defaults(func=_cmd_postprocess_fes_barriers)
+    from molsimflow.postprocess.fes_analysis import add_barrier_arguments, run_fes_barriers
+
+    add_barrier_arguments(fes_barriers)
+    fes_barriers.set_defaults(func=run_fes_barriers)
 
     fes_reweight = postprocess_subparsers.add_parser(
         "fes-reweight",
