@@ -15,8 +15,9 @@ from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 
 
-DEFAULT_BARRIER_WINDOWS: Tuple[Tuple[str, float, float], ...] = (
-    ("all", -math.inf, math.inf),
+FULL_RANGE_WINDOWS = (("all", -math.inf, math.inf),)
+# Preserve published output rows for callers that omit a window selection.
+DEFAULT_BARRIER_WINDOWS: Tuple[Tuple[str, float, float], ...] = FULL_RANGE_WINDOWS + (
     ("nucleation_s_lt_210", -math.inf, 210.0),
     ("dissolution_s_gt_50", 50.0, math.inf),
 )
@@ -977,13 +978,17 @@ def finite_grid_min(values: np.ndarray, mask: Optional[np.ndarray] = None) -> fl
     return float(np.min(arr[finite]))
 
 
+def _gaussian_radius(sigma: float, truncate: float) -> int:
+    return max(1, int(float(truncate) * sigma + 0.5))
+
+
 def gaussian_kernel1d(sigma: float, truncate: float = 4.0) -> np.ndarray:
     """Build a normalized 1D Gaussian kernel in grid-bin units."""
 
     sigma = float(sigma)
     if sigma <= 0:
         return np.array([1.0], dtype=float)
-    radius = max(1, int(float(truncate) * sigma + 0.5))
+    radius = _gaussian_radius(sigma, truncate)
     points = np.arange(-radius, radius + 1, dtype=float)
     kernel = np.exp(-0.5 * (points / sigma) ** 2)
     return kernel / float(np.sum(kernel))
@@ -997,6 +1002,69 @@ def _convolve_along_axis(values: np.ndarray, kernel: np.ndarray, axis: int) -> n
     pad_width[int(axis)] = (radius, radius)
     padded = np.pad(values, pad_width=pad_width, mode="constant", constant_values=0.0)
     return np.apply_along_axis(lambda row: np.convolve(row, kernel, mode="valid"), int(axis), padded)
+
+
+def gaussian_grid_ess(
+    bin_indices: np.ndarray,
+    weights: np.ndarray,
+    *,
+    shape: Sequence[int],
+    sigma_bins: Sequence[float],
+    truncate: float = 4.0,
+) -> np.ndarray:
+    """Local Kish count for paired samples on a finite, nonperiodic grid.
+
+    Each row of integer bin_indices identifies one sample on all axes, in
+    array order. Supply one nonnegative mass per row. The discrete Gaussian
+    is cut off per axis using gaussian_kernel1d's radius convention. No
+    contributions enter from outside the grid. Unsupported cells return zero.
+    This measures concentration, without a time-correlation correction.
+    """
+    if np.iscomplexobj(weights) or np.iscomplexobj(sigma_bins):
+        raise ValueError("Weights and widths must be real")
+    indices = np.asarray(bin_indices)
+    sizes = np.asarray(shape)
+    widths = np.asarray(sigma_bins, dtype=float)
+    mass = np.asarray(weights, dtype=float)
+    if (
+        sizes.ndim != 1 or not sizes.size or sizes.dtype.kind not in "iu"
+        or np.any(sizes < 1) or widths.shape != sizes.shape
+        or not np.all(np.isfinite(widths) & (widths > 0))
+        or np.ndim(truncate) != 0 or np.iscomplexobj(truncate)
+        or not np.isfinite(truncate) or truncate <= 0
+    ):
+        raise ValueError("Provide positive grid sizes, bin widths and truncation")
+    if (
+        mass.ndim != 1 or indices.shape != (mass.size, sizes.size)
+        or indices.dtype.kind not in "iu" or np.any(indices < 0) or np.any(indices >= sizes)
+        or not np.all(np.isfinite(mass) & (mass >= 0))
+    ):
+        raise ValueError("Expected in-bounds integer bin rows and matching nonnegative weights")
+
+    # Sum individual squared contributions before combining coincident bins.
+    # Log arithmetic keeps faint local support far from dominant samples.
+    log_w = np.full(mass.shape, -np.inf)
+    np.log(mass, out=log_w, where=mass > 0)
+
+    def log_moment(power: int) -> np.ndarray:
+        grid = np.full(tuple(sizes), -np.inf)
+        np.logaddexp.at(grid, tuple(indices.T), power * log_w)
+        for axis, width in enumerate(widths):
+            src = np.moveaxis(grid, axis, 0)
+            dst = src.copy()
+            radius = min(len(src) - 1, _gaussian_radius(width, truncate))
+            for offset in range(1, radius + 1):
+                penalty = 0.5 * power * (offset / width) ** 2
+                np.logaddexp(dst[offset:], src[:-offset] - penalty, out=dst[offset:])
+                np.logaddexp(dst[:-offset], src[offset:] - penalty, out=dst[:-offset])
+            grid = np.moveaxis(dst, 0, axis)
+        return grid
+
+    first, second = log_moment(1), log_moment(2)
+    ess = np.zeros_like(first)
+    supported = np.isfinite(second)
+    ess[supported] = np.exp(2 * first[supported] - second[supported])
+    return ess
 
 
 def normalized_gaussian_smooth_2d(
@@ -1503,6 +1571,44 @@ def reweight_weights(bias_kj_mol: np.ndarray, temperature: float) -> Tuple[np.nd
     denom = float(np.sum(weights**2))
     effective = float(np.sum(weights) ** 2 / denom) if denom > 0.0 else math.nan
     return weights, effective
+
+
+def omit_block_free_energy(
+    state_mass: np.ndarray, reference_mass: np.ndarray, *, kbt: float
+) -> np.ndarray:
+    """Return -kBT log(state/reference) after omitting each paired block.
+
+    Supply two aligned vectors of nonnegative block sums on the same weight
+    scale. Define states, restart boundaries and block lengths upstream.
+    For path reweighting, keep one weight per complete path.
+    The result has the energy units of kbt and NaN for missing support.
+    This sensitivity diagnostic holds weights fixed. It does not estimate a
+    confidence interval or refit a bias.
+    """
+    if np.iscomplexobj(state_mass) or np.iscomplexobj(reference_mass):
+        raise ValueError("Block masses must be real")
+    x, y = np.asarray(state_mass, float), np.asarray(reference_mass, float)
+    if x.ndim != 1 or x.shape != y.shape or x.size < 2:
+        raise ValueError("Provide at least two aligned blocks")
+    if np.ndim(kbt) != 0 or np.iscomplexobj(kbt) or not np.isfinite(kbt) or kbt <= 0:
+        raise ValueError("kbt must be finite and positive")
+
+    def remaining_log_mass(mass: np.ndarray) -> np.ndarray:
+        if not np.isfinite(mass).all() or (mass < 0).any():
+            raise ValueError("Block masses must be finite and nonnegative")
+        # Independent prefix and suffix sums retain small contributions
+        # even when the omitted block dominates the total mass.
+        log_mass = np.full(mass.shape, -np.inf)
+        np.log(mass, where=mass > 0, out=log_mass)
+        left = np.logaddexp.accumulate(np.r_[-np.inf, log_mass[:-1]])
+        right = np.logaddexp.accumulate(np.r_[-np.inf, log_mass[:0:-1]])[::-1]
+        return np.logaddexp(left, right)
+
+    a, b = remaining_log_mass(x), remaining_log_mass(y)
+    valid = np.isfinite(a) & np.isfinite(b)
+    result = np.full(x.shape, np.nan)
+    result[valid] = -kbt * (a[valid] - b[valid])
+    return result
 
 
 def parse_named_float_map(values: Optional[Sequence[Sequence[str]]]) -> Dict[str, float]:
@@ -2809,7 +2915,11 @@ def analyze_fes_barriers(
     free_energy_column: int = 1,
     uncertainty_column: Optional[int] = 2,
 ) -> Dict[str, Path]:
-    """Process curves and write processed-curve/barrier CSV outputs."""
+    """Write curve and barrier CSVs with the selected windows.
+
+    Pass FULL_RANGE_WINDOWS for one row per curve, or provide explicit
+    (name, low, high) tuples. Omission retains the legacy three windows.
+    """
 
     if not curve_specs:
         raise ValueError("At least one FES curve is required")
@@ -2879,7 +2989,12 @@ def get_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         help="Explicit curve input; may be repeated",
     )
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--barrier-window", action="append", help="Window as name:low:high; may be repeated")
+    windows = parser.add_mutually_exclusive_group()
+    windows.add_argument("--barrier-window", action="append", help="Window as name:low:high; repeat for multiple regions")
+    windows.add_argument(
+        "--full-range", action="store_true",
+        help="Only report the full curve. Without either option historical windows are retained.",
+    )
     parser.add_argument("--reference-low", type=float, default=-math.inf)
     parser.add_argument("--reference-high", type=float, default=math.inf)
     parser.add_argument("--zero-low", type=float, default=-math.inf)
@@ -3214,7 +3329,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = get_args(argv)
     try:
         specs = _curve_specs_from_args(args)
-        windows = [parse_window(item) for item in args.barrier_window] if args.barrier_window else list(DEFAULT_BARRIER_WINDOWS)
+        windows = FULL_RANGE_WINDOWS if args.full_range else DEFAULT_BARRIER_WINDOWS
+        if args.barrier_window:
+            windows = tuple(parse_window(item) for item in args.barrier_window)
         outputs = analyze_fes_barriers(
             specs,
             output_dir=args.output_dir,

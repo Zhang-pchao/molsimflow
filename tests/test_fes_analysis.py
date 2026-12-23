@@ -17,6 +17,7 @@ from molsimflow.postprocess.fes_analysis import (
     load_fes2d_grid,
     load_fes_curve,
     moving_average_smooth,
+    omit_block_free_energy,
     normalized_gaussian_smooth_2d,
     parse_window,
     prepare_fes_cumulative_reweight_manifest,
@@ -471,3 +472,32 @@ def test_reweight_plumed_colvar_concatenates_restart_segments(tmp_path):
     assert by_cv["sum_cn.sum"]["sample_size"] == "5"
     assert by_cv["sum_cn.sum"]["bandwidth_sources"] == "sum_cn.sum:hills"
     assert by_cv["foot_total"]["bandwidth_sources"] == "foot_total:default_bins"
+
+
+def test_block_omission_uses_paired_sums_and_preserves_gaps():
+    state = np.array([0., 4., 0.])
+    ref = np.array([1., 2., 3.])
+    expected = -2 * np.log([4 / 5, np.nan, 4 / 3])
+    for scale in (1., 1e-200, 1e200):
+        result = omit_block_free_energy(state * scale, ref * scale, kbt=2.)
+        np.testing.assert_allclose(result, expected, equal_nan=True)
+    reverse = omit_block_free_energy(ref, state, kbt=2.)
+    np.testing.assert_allclose(reverse, -expected, equal_nan=True)
+    assert np.isnan(omit_block_free_energy([0, 0], [1, 0], kbt=1.)).all()
+
+
+def test_block_omission_retains_small_weights_after_dominant_block():
+    value = omit_block_free_energy([1e300, 1e-260], [1e300, 2e-260], kbt=1.)
+    np.testing.assert_allclose(value, [np.log(2.), 0.], atol=1e-12)
+
+
+def test_block_omission_rejects_invalid_inputs():
+    valid = [1., 2.]
+    for bad in ([1.], [0., -1.], [1., np.nan], [0., np.inf], [[1., 2.]]):
+        with np.testing.assert_raises(ValueError):
+            omit_block_free_energy(bad, valid, kbt=1.)
+    for kbt in (0., -1., np.inf, np.nan):
+        with np.testing.assert_raises(ValueError):
+            omit_block_free_energy(valid, valid, kbt=kbt)
+    with np.testing.assert_raises(ValueError):
+        omit_block_free_energy([1.], [2.], kbt=1.)

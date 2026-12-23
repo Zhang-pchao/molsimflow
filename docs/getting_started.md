@@ -14,7 +14,7 @@ For plotting or trajectory analysis, install the analysis extra from a tagged
 source checkout in a fresh environment.
 
 ```bash
-git clone --branch v0.4.1 --depth 1 https://github.com/Zhang-pchao/molsimflow.git
+git clone --branch v0.5.0 --depth 1 https://github.com/Zhang-pchao/molsimflow.git
 cd molsimflow
 python -m pip install ".[analysis]"
 ```
@@ -79,3 +79,9 @@ bias energies, window identity, equilibration and time correlation. The
 Use `molsimflow postprocess pimd-reweight --help` for the analysis entry point.
 Record the version, source or wheel hash, input identities, units and analysis
 settings with your results. Freeze reproductions by tag or commit.
+
+## Check your analysis
+
+See [diagnostics with small arrays](analysis_diagnostics.md) for weight
+concentration, block sensitivity, explicit barrier windows, velocity
+correlations and periodic neighbor groups.

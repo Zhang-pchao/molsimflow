@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+from numbers import Integral
+
 import numpy as np
 
 
@@ -61,6 +63,51 @@ def autocorrelation_fft(values: np.ndarray) -> np.ndarray:
     covariance = np.fft.irfft(spectrum * spectrum.conjugate(), n=size)[: len(values)]
     covariance /= np.arange(len(values), 0, -1)
     return covariance / variance
+
+
+def velocity_autocorrelation(
+    velocities: np.ndarray, *, max_lag: int | None = None
+) -> np.ndarray:
+    """Return the uncentered velocity ACF through the inclusive maximum lag.
+
+    Supply equally spaced (frames, components) or (frames, particles, components)
+    observations with fixed particle order. Sum matched dot products, average
+    over the n - lag origins, then normalize by the lag-zero average.
+    """
+    values = np.asarray(velocities)
+    if values.ndim not in (2, 3) or not values.size or len(values) < 2:
+        raise ValueError("Expected at least two frames with nonempty velocity vectors")
+    if values.dtype.kind not in "iuf":
+        raise ValueError("Velocities must be real numbers")
+    n = len(values)
+    if max_lag is None:
+        max_lag = n - 1
+    if isinstance(max_lag, bool) or not isinstance(max_lag, Integral) or not 0 <= max_lag < n:
+        raise ValueError("max_lag must be an integer from zero to frames - 1")
+    max_lag = int(max_lag)
+
+    # One common scale preserves relative weights without squaring extreme speeds.
+    scale = max(abs(values.min().item()), abs(values.max().item()))
+    if not np.isfinite(scale) or scale == 0:
+        raise ValueError("Velocities must be finite with nonzero total signal")
+
+    # Pad by at least max_lag to prevent wraparound at every requested lag.
+    size = 1 << (n + max_lag - 1).bit_length()
+    # Limit each batch to 2**18 padded samples or one long column.
+    batch = max(1, (1 << 18) // size)
+    series = np.moveaxis(values, 0, -1)
+    columns = values.size // n
+    dtype = np.result_type(values.dtype, np.float64)
+    power = np.zeros(size // 2 + 1)
+    for start in range(0, columns, batch):
+        indices = np.arange(start, min(start + batch, columns))
+        block = series[np.unravel_index(indices, series.shape[:-1])]
+        scaled = np.divide(block, scale, dtype=dtype)
+        spectrum = np.fft.rfft(scaled, n=size)
+        power += np.sum(np.abs(spectrum) ** 2, axis=0)
+    correlation = np.fft.irfft(power, n=size)[: max_lag + 1]
+    correlation /= n - np.arange(max_lag + 1)
+    return correlation / correlation[0]
 
 
 def statistical_inefficiency(acf: np.ndarray, *, method: str = "initial_positive") -> float:

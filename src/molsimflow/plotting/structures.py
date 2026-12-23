@@ -1,7 +1,12 @@
 """Parameterized structure projection and drawing primitives."""
 
 from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from numbers import Integral
+
 import numpy as np
+from numpy.typing import ArrayLike
 
 
 def project_coordinates(coordinates, basis, *, origin=(0.0, 0.0, 0.0)):
@@ -22,15 +27,24 @@ def project_coordinates(coordinates, basis, *, origin=(0.0, 0.0, 0.0)):
     return shifted @ view.T, shifted @ np.cross(*view)
 
 
-def find_bond_pairs(coordinates, elements, cutoffs, *, candidate_radius=None):
+def find_bond_pairs(
+    coordinates: ArrayLike,
+    elements: ArrayLike,
+    cutoffs: Mapping[tuple[str, str], float],
+    *,
+    candidate_radius: float | None = None,
+    lengths: ArrayLike | None = None,
+) -> list[tuple[int, int]]:
     """Return ordered index pairs under explicit unordered element-pair cutoffs.
 
     The candidate search defaults to the largest pair cutoff. A supplied radius
     explicitly caps that search and can reproduce a historical chart's scope.
-    The final distance test is strict (< cutoff). Coordinates must already use
-    the intended periodic images. This is a drawing neighbor rule.
+    The final distance test is strict (< cutoff). Three orthorhombic box lengths
+    enable periodicity on every axis. Otherwise use the supplied images as-is.
+    This is a drawing neighbor rule.
     """
     from scipy.spatial import cKDTree
+    from molsimflow.io.lammps_dump import minimum_image_vectors
 
     xyz, labels = np.asarray(coordinates, float), np.asarray(elements)
     if (
@@ -40,6 +54,16 @@ def find_bond_pairs(coordinates, elements, cutoffs, *, candidate_radius=None):
         or not np.isfinite(xyz).all()
     ):
         raise ValueError("Finite N-by-3 coordinates and matching element labels are required")
+    box = None
+    if lengths is not None:
+        box = np.asarray(lengths)
+        if box.shape != (3,) or box.dtype.kind not in "iuf":
+            raise ValueError("Expected three real orthorhombic box lengths")
+        box = box.astype(float, copy=False)
+        if not np.isfinite(box).all() or np.any(box <= 0):
+            raise ValueError("Box lengths must be finite and positive")
+        xyz = xyz % box
+        xyz[xyz == box] = 0.0  # Tiny negative coordinates can round up to the upper face.
     rules = {}
     for pair, distance in cutoffs.items():
         if len(pair) != 2 or not np.isfinite(distance) or distance <= 0:
@@ -54,11 +78,50 @@ def find_bond_pairs(coordinates, elements, cutoffs, *, candidate_radius=None):
     if not np.isfinite(radius) or radius <= 0:
         raise ValueError("Candidate radius must be finite and positive")
     pairs = []
-    for left, right in sorted(cKDTree(xyz).query_pairs(radius)):
+    for left, right in sorted(cKDTree(xyz, boxsize=box).query_pairs(radius)):
         cutoff = rules.get(tuple(sorted((labels[left], labels[right]))))
-        if cutoff is not None and np.linalg.norm(xyz[left] - xyz[right]) < cutoff:
+        if cutoff is None:
+            continue
+        delta = xyz[left] - xyz[right]
+        if box is not None:
+            delta = minimum_image_vectors(delta, box)
+        if np.linalg.norm(delta) < cutoff:
             pairs.append((left, right))
     return pairs
+
+
+def bond_components(atom_count: int, pairs: Iterable[tuple[int, int]]) -> list[tuple[int, ...]]:
+    """Group zero-based atoms by explicit undirected bonds, including singletons.
+
+    Members are sorted and groups follow their smallest index. Repeated or
+    reversed pairs have no effect.
+    """
+    if isinstance(atom_count, bool) or not isinstance(atom_count, Integral) or atom_count < 0:
+        raise ValueError("atom_count must be a nonnegative integer")
+    parent = list(range(atom_count))
+
+    def root(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    for pair in pairs:
+        try:
+            left, right = pair
+        except (TypeError, ValueError) as error:
+            raise ValueError("Each bond must contain two atom indices") from error
+        if any(
+            isinstance(i, bool) or not isinstance(i, Integral) or not 0 <= i < atom_count
+            for i in (left, right)
+        ) or left == right:
+            raise ValueError("Bond indices must be distinct integers in range")
+        parent[root(int(right))] = root(int(left))
+
+    groups: dict[int, list[int]] = {}
+    for index in range(atom_count):
+        groups.setdefault(root(index), []).append(index)
+    return [tuple(group) for group in groups.values()]
 
 
 def draw_atoms(

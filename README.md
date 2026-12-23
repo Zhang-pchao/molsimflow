@@ -12,7 +12,7 @@ Use Python 3.9 or newer in a fresh environment. The core requires NumPy.
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install https://github.com/Zhang-pchao/molsimflow/releases/download/v0.4.1/molsimflow-0.4.1-py3-none-any.whl
+python -m pip install https://github.com/Zhang-pchao/molsimflow/releases/download/v0.5.0/molsimflow-0.5.0-py3-none-any.whl
 molsimflow --help
 ```
 
@@ -21,7 +21,7 @@ installation from source and a complete two-window calculation.
 
 ## Optional Codex skill
 
-Ask Codex to `$skill-installer install https://github.com/Zhang-pchao/molsimflow/tree/v0.4.1/skills/molsimflow`.
+Ask Codex to `$skill-installer install https://github.com/Zhang-pchao/molsimflow/tree/v0.5.0/skills/molsimflow`.
 Restart Codex and try `$molsimflow run the two-window example in a new directory`.
 The [skill](skills/molsimflow/SKILL.md) guides setup and analysis. The Python
 package is installed separately.
@@ -52,6 +52,8 @@ Assess sampling, overlap and uncertainty separately on real trajectories.
 | Generate PLUMED inputs | [PLUMED example](docs/nanobubble_plumed.md) · `molsimflow plumed --help` |
 | Estimate a PMF from fixed umbrella windows | [WHAM for PLUMED or LAMMPS tables](docs/umbrella_wham.md) |
 | Reweight complete ring-polymer paths | [PIMD free energies](docs/pimd_reweight.md) · [Path contraction](docs/path_contraction.md) |
+| Check weight concentration, local support or block sensitivity | [Free-energy diagnostics](docs/analysis_diagnostics.md) |
+| Measure velocity correlations or group periodic neighbors | [Dynamics and geometry](docs/analysis_diagnostics.md#does-velocity-persist) |
 | Map force-matching records | [PIMD datasets](docs/pimd_dataset.md) |
 | Analyze trajectories and interfaces | [Trajectory utilities](docs/shared_trajectory_utilities.md) · [Interfacial observables](docs/interfacial_architecture.md) |
 | Plot tables or prepare video | `molsimflow plot --help` · [Media tools](docs/model_validation_trajectory_media.md) |

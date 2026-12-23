@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+- Check [weight concentration, local support and leave-one-block-out
+  sensitivity](docs/analysis_diagnostics.md) from explicitly paired samples.
+- Select the full CV range with --full-range. Existing window defaults,
+  output fields and PIMD estimators remain unchanged.
+- Compute vector velocity autocorrelations, find periodic drawing neighbors
+  in orthorhombic boxes and group explicit pairs into connected components.
+
 ## 0.4.1
 
 - Add a runnable two-window WHAM example, installation instructions and

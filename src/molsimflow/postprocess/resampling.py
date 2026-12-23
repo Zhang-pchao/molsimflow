@@ -2,7 +2,37 @@
 
 from __future__ import annotations
 import math
+from typing import NamedTuple
+
 import numpy as np
+
+
+class WeightConcentration(NamedTuple):
+    """Support for a user-defined unit such as a whole path or a time block."""
+
+    positive_count: int
+    kish_ess: float
+    max_share: float
+
+
+def weight_concentration(weights: np.ndarray) -> WeightConcentration:
+    """Summarize nonnegative masses without assuming independent samples.
+
+    The Kish count is (sum w)**2 / sum(w**2). An empty or zero-mass
+    selection has zero support and returns zero for all three fields.
+    """
+    if np.iscomplexobj(weights):
+        raise ValueError("Weights must be real")
+    values = np.asarray(weights, dtype=float)
+    if values.ndim != 1 or not np.all(np.isfinite(values) & (values >= 0)):
+        raise ValueError("Expected a vector of finite nonnegative weights")
+    peak = float(values.max(initial=0.0))
+    if not peak:
+        return WeightConcentration(0, 0.0, 0.0)
+    scaled = values / peak
+    total = float(scaled.sum())
+    count = int(np.count_nonzero(values))
+    return WeightConcentration(count, total**2 / float(np.sum(scaled**2)), 1.0 / total)
 
 
 def residualize(values: np.ndarray, controls: np.ndarray) -> np.ndarray:
